@@ -161,11 +161,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [interestOverdueItems]
   );
 
+  const { chitPastDueTotal, chitPastDueCount } = useMemo(() => {
+    let total = 0;
+    let count = 0;
+    for (const chit of data.chits) {
+      if (chit.status !== 'active') continue;
+      let hasPast = false;
+      for (let m = 1; m < chit.currentMonth; m++) {
+        const rem = getChitMonthState(chit, m).remaining;
+        if (rem > 0) {
+          total += rem;
+          hasPast = true;
+        }
+      }
+      if (hasPast) count += 1;
+    }
+    return { chitPastDueTotal: total, chitPastDueCount: count };
+  }, [data.chits]);
+
+  const interestPastDueTotal = interest.pastMonthInterestDue;
+  const interestPastDueCount = interest.pastMonthInterestCount;
+  const totalPastDue = chitPastDueTotal + interestPastDueTotal;
+
   const combinedExpected =
     metrics.currentMonthExpected + interest.currentMonthInterestExpected;
   const combinedCollected =
     metrics.currentMonthCollected + interest.currentMonthInterestCollected;
   const combinedPending = Math.max(0, combinedExpected - combinedCollected);
+  const barGrandTotal = combinedExpected + totalPastDue;
 
   const progressPct =
     combinedExpected > 0
@@ -188,14 +211,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )
       : 0;
   const chitSharePct =
-    combinedExpected > 0
-      ? Math.min(100, (metrics.currentMonthCollected / combinedExpected) * 100)
-      : 0;
+    barGrandTotal > 0 ? Math.min(100, (metrics.currentMonthCollected / barGrandTotal) * 100) : 0;
   const interestSharePct =
-    combinedExpected > 0
+    barGrandTotal > 0
+      ? Math.min(100 - chitSharePct, (interest.currentMonthInterestCollected / barGrandTotal) * 100)
+      : 0;
+  const chitPastSharePct =
+    barGrandTotal > 0
+      ? Math.min(100 - chitSharePct - interestSharePct, (chitPastDueTotal / barGrandTotal) * 100)
+      : 0;
+  const interestPastSharePct =
+    barGrandTotal > 0
       ? Math.min(
-          100 - chitSharePct,
-          (interest.currentMonthInterestCollected / combinedExpected) * 100
+          100 - chitSharePct - interestSharePct - chitPastSharePct,
+          (interestPastDueTotal / barGrandTotal) * 100
+        )
+      : 0;
+  const thisMonthRemainingSharePct = Math.max(
+    0,
+    100 - chitSharePct - interestSharePct - chitPastSharePct - interestPastSharePct
+  );
+  const chitPastBarPct =
+    metrics.currentMonthExpected + chitPastDueTotal > 0
+      ? Math.min(
+          100,
+          Math.round((chitPastDueTotal / (metrics.currentMonthExpected + chitPastDueTotal)) * 100)
+        )
+      : 0;
+  const interestPastBarPct =
+    interest.currentMonthInterestExpected + interestPastDueTotal > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (interestPastDueTotal /
+              (interest.currentMonthInterestExpected + interestPastDueTotal)) *
+              100
+          )
         )
       : 0;
 
@@ -494,10 +545,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </span>
         </div>
 
-        {/* Combined Live Progress Bar (Gold = Chits, Mint = Interest) */}
+        {/* Combined Live Progress Bar (Gold = Chits, Mint = Interest, Red = Chits Past Due, Orange = Interest Past Due) */}
         <div
           className="progress-track"
-          style={{ height: 10, display: 'flex', margin: '12px 0 12px' }}
+          style={{ height: 10, display: 'flex', margin: '12px 0 12px', overflow: 'hidden' }}
           role="progressbar"
           aria-valuenow={progressPct}
           aria-valuemin={0}
@@ -521,9 +572,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
               transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           />
+          {totalPastDue > 0 && (
+            <div
+              style={{
+                width: `${thisMonthRemainingSharePct}%`,
+                height: '100%',
+                background: 'transparent',
+                transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )}
+          {chitPastDueTotal > 0 && (
+            <div
+              title={`Chits Past Due: ${formatINR(chitPastDueTotal)}`}
+              style={{
+                width: `${chitPastSharePct}%`,
+                minWidth: 4,
+                height: '100%',
+                background: 'linear-gradient(90deg, #ef4444 0%, #f87171 100%)',
+                transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )}
+          {interestPastDueTotal > 0 && (
+            <div
+              title={`Interest Past Due: ${formatINR(interestPastDueTotal)}`}
+              style={{
+                width: `${interestPastSharePct}%`,
+                minWidth: 4,
+                height: '100%',
+                background: 'linear-gradient(90deg, #f97316 0%, #fb923c 100%)',
+                transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          )}
         </div>
 
-        {/* Clear Chits + Interest Breakdown */}
+        {/* Clear Chits + Interest (+ Past-Month Dues) Breakdown */}
         <div
           style={{
             background: 'rgba(255, 255, 255, 0.09)',
@@ -641,6 +726,106 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
             </div>
           </div>
+
+          {/* Chits Past-Month Due Row (Coral Red) */}
+          {chitPastDueTotal > 0 && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: 8,
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: '#f87171',
+                      flexShrink: 0,
+                    }}
+                  />
+                  Chits Past Due ({chitPastDueCount})
+                </span>
+                <span className="num" style={{ color: '#fca5a5', fontWeight: 700 }}>
+                  {formatINR(chitPastDueTotal)}
+                </span>
+              </div>
+              <div
+                style={{
+                  height: 5,
+                  background: 'rgba(255, 255, 255, 0.14)',
+                  borderRadius: 999,
+                  marginTop: 5,
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(6, chitPastBarPct)}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #ef4444 0%, #f87171 100%)',
+                    transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Interest Past-Month Due Row (Warm Orange) */}
+          {interestPastDueTotal > 0 && (
+            <div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'baseline',
+                  gap: 8,
+                  fontSize: 12.5,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: '#fb923c',
+                      flexShrink: 0,
+                    }}
+                  />
+                  Interest Past Due ({interestPastDueCount})
+                </span>
+                <span className="num" style={{ color: '#fdba74', fontWeight: 700 }}>
+                  {formatINR(interestPastDueTotal)}
+                </span>
+              </div>
+              <div
+                style={{
+                  height: 5,
+                  background: 'rgba(255, 255, 255, 0.14)',
+                  borderRadius: 999,
+                  marginTop: 5,
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(6, interestPastBarPct)}%`,
+                    height: '100%',
+                    borderRadius: 999,
+                    background: 'linear-gradient(90deg, #f97316 0%, #fb923c 100%)',
+                    transition: 'width 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="hero-metrics">

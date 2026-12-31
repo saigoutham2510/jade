@@ -368,6 +368,8 @@ export interface InterestPortfolioMetrics {
   currentMonthInterestExpected: number;
   currentMonthInterestCollected: number;
   currentMonthInterestPending: number;
+  pastMonthInterestDue: number;
+  pastMonthInterestCount: number;
   totalUnpaidInterest: number;
   totalInterestCollected: number;
   totalReceivableNow: number;
@@ -379,6 +381,8 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
   let monthlyInterestIncome = 0;
   let currentMonthInterestExpected = 0;
   let currentMonthInterestCollected = 0;
+  let pastMonthInterestDue = 0;
+  let pastMonthInterestCount = 0;
   let totalUnpaidInterest = 0;
   let totalInterestCollected = 0;
   let totalReceivableNow = 0;
@@ -426,6 +430,13 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
             }
           }
           currentMonthInterestCollected += collectedForCurrentMonth;
+
+          const unpaidCurrentMonth = Math.max(0, monthlyDue - collectedForCurrentMonth);
+          const loanPastDue = Math.max(0, s.interestBalanceDue - unpaidCurrentMonth);
+          if (loanPastDue > 0) {
+            pastMonthInterestDue += loanPastDue;
+            pastMonthInterestCount += 1;
+          }
         }
       }
     }
@@ -441,6 +452,8 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
       0,
       currentMonthInterestExpected - currentMonthInterestCollected
     ),
+    pastMonthInterestDue,
+    pastMonthInterestCount,
     totalUnpaidInterest,
     totalInterestCollected,
     totalReceivableNow,
