@@ -361,6 +361,8 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
   let totalInterestCollected = 0;
   let totalReceivableNow = 0;
 
+  const asOfParsed = parseYMD(asOfDate);
+
   for (const loan of loans) {
     const s = getLoanLiveSummary(loan, asOfDate);
     totalInterestCollected += s.interestPaid;
@@ -372,15 +374,36 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
       totalReceivableNow += s.totalBalanceDue;
 
       const monthlyDue = s.monthlyInterestOnRemaining;
-      if (monthlyDue > 0) {
-        if (s.elapsed.months >= 1) {
+      const startParsed = parseYMD(loan.startDate);
+      if (monthlyDue > 0 && asOfParsed && startParsed) {
+        // Calendar-month reset on the 1st of every month:
+        // targetCycle is the cycle whose due date falls in asOfDate's calendar month (e.g. Jan 2027)
+        const targetCycle = (asOfParsed.y - startParsed.y) * 12 + (asOfParsed.m - startParsed.m);
+        if (targetCycle >= 1) {
           currentMonthInterestExpected += monthlyDue;
-          const unpaidThisCycle = Math.min(monthlyDue, s.interestBalanceDue);
-          currentMonthInterestCollected += Math.max(0, monthlyDue - unpaidThisCycle);
-        } else if (s.interestPaid > 0) {
-          // Newly started this month and already paid first month in advance
-          currentMonthInterestExpected += monthlyDue;
-          currentMonthInterestCollected += Math.min(monthlyDue, s.interestPaid);
+
+          const taggedByCycle = new Map<number, number>();
+          let untaggedPool = 0;
+          for (const p of loan.payments) {
+            if (p.kind !== 'interest') continue;
+            if (typeof p.cycleMonth === 'number') {
+              taggedByCycle.set(p.cycleMonth, (taggedByCycle.get(p.cycleMonth) ?? 0) + p.amount);
+            } else {
+              untaggedPool += p.amount;
+            }
+          }
+
+          let collectedForCurrentMonth = 0;
+          for (let c = 1; c <= targetCycle; c++) {
+            const taggedAmt = taggedByCycle.get(c) ?? 0;
+            const remainingForCycle = Math.max(0, monthlyDue - taggedAmt);
+            const fromUntagged = Math.min(remainingForCycle, untaggedPool);
+            untaggedPool -= fromUntagged;
+            if (c === targetCycle) {
+              collectedForCurrentMonth = Math.min(monthlyDue, taggedAmt + fromUntagged);
+            }
+          }
+          currentMonthInterestCollected += collectedForCurrentMonth;
         }
       }
     }
