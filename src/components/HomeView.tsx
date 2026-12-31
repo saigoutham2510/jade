@@ -189,10 +189,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
     metrics.currentMonthCollected + interest.currentMonthInterestCollected;
   const combinedPending = Math.max(0, combinedExpected - combinedCollected);
   const barGrandTotal = combinedExpected + totalPastDue;
+  const totalPendingAll = combinedPending + totalPastDue;
 
   const progressPct =
-    combinedExpected > 0
-      ? Math.min(100, Math.round((combinedCollected / combinedExpected) * 100))
+    barGrandTotal > 0
+      ? Math.min(100, Math.round((combinedCollected / barGrandTotal) * 100))
       : 0;
   const chitPct =
     metrics.currentMonthExpected > 0
@@ -541,9 +542,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="hero-amount-row">
           <h1 className="hero-amount num">{formatINR(combinedCollected)}</h1>
           <span className="hero-of num">
-            of {formatINR(combinedExpected)} ({progressPct}%)
+            of {formatINR(barGrandTotal)} ({progressPct}%)
           </span>
         </div>
+        {totalPastDue > 0 && (
+          <p
+            className="num"
+            style={{
+              margin: '4px 0 0',
+              fontSize: 11.5,
+              color: 'rgba(255, 255, 255, 0.72)',
+            }}
+          >
+            {currentMonthReport.label}: {formatINR(combinedExpected)} • Past Due:{' '}
+            {formatINR(totalPastDue)}
+          </p>
+        )}
 
         {/* Combined Live Progress Bar (Gold = Chits, Mint = Interest, Red = Chits Past Due, Orange = Interest Past Due) */}
         <div
@@ -830,12 +844,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         <div className="hero-metrics">
           <div>
-            <p className="hero-metric-label">Pending Now</p>
+            <p className="hero-metric-label">Total Pending</p>
             <p
               className="hero-metric-val num"
-              style={{ color: combinedPending > 0 ? '#fca5a5' : '#86efac' }}
+              style={{ color: totalPendingAll > 0 ? '#fca5a5' : '#86efac' }}
             >
-              {formatCompactINR(combinedPending)}
+              {formatCompactINR(totalPendingAll)}
             </p>
           </div>
           <div>
