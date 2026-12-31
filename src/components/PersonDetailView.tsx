@@ -43,7 +43,7 @@ import {
   isFixedChitValue,
   todayISO,
 } from '../utils/chitMath';
-import { getPersonNextAdvanceInfo } from '../utils/advancePay';
+import { getPersonFullPaidLabels, getPersonNextAdvanceInfo } from '../utils/advancePay';
 import { getLoanLiveSummary } from '../utils/interestMath';
 import {
   composeCombinedMemberReminderMessage,
@@ -780,6 +780,13 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
           return lines.join('\n');
         };
 
+        const fullPaidLabels = getPersonFullPaidLabels(chits, loans);
+        const hasActiveChits = chits.some((c) => c.status === 'active');
+        const hasActiveLoans = loans.some((l) => l.status === 'active');
+        const isChitPaidInterestPending =
+          hasActiveChits && totals.totalDue === 0 && totals.loanIntDue > 0;
+        const isInterestPaidChitPending =
+          hasActiveLoans && totals.totalDue > 0 && totals.loanIntDue === 0;
         const nextAdvance =
           totals.combinedPendingDue === 0
             ? getPersonNextAdvanceInfo(chits, loans, true)
@@ -798,36 +805,66 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
           }
         }
 
+        const heroEyebrow =
+          totals.combinedPendingDue === 0
+            ? hasActiveLoans && hasActiveChits
+              ? 'Status (Chits + Interest)'
+              : hasActiveLoans && !hasActiveChits
+              ? 'Money Interest Status'
+              : 'Chit Payment Status'
+            : isChitPaidInterestPending
+            ? 'Chit Paid • Interest Pending'
+            : totals.loanIntDue > 0
+            ? 'Total Pending (Chits + Interest)'
+            : 'Total Pending Across All Chits';
+
+        const allPaidHeadline = fullPaidLabels.allFullPaidShort
+          ? `${fullPaidLabels.allFullPaidShort} Full Paid`
+          : 'All Paid';
+
         return (
           <section className="hero-card" style={{ padding: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div style={{ minWidth: 0, flex: 1 }}>
-                <p className="hero-eyebrow">
-                  {totals.loanIntDue > 0 ? 'Total Pending (Chits + Interest)' : 'Total Pending Across All Chits'}
-                </p>
+                <p className="hero-eyebrow">{heroEyebrow}</p>
                 <p
                   className="hero-amount num"
-                  style={{ color: totals.combinedPendingDue > 0 ? '#fca5a5' : '#86efac' }}
+                  style={{
+                    color: totals.combinedPendingDue > 0 ? '#fca5a5' : '#86efac',
+                    fontSize: totals.combinedPendingDue === 0 && fullPaidLabels.allFullPaidShort ? 26 : undefined,
+                  }}
                 >
-                  {totals.combinedPendingDue > 0 ? formatINR(totals.combinedPendingDue) : 'All Paid'}
+                  {totals.combinedPendingDue > 0 ? formatINR(totals.combinedPendingDue) : allPaidHeadline}
                 </p>
                 {totals.combinedPendingDue === 0 && nextAdvance && (
                   <p className="hero-of num" style={{ margin: '4px 0 0', color: 'rgba(255,255,255,0.88)' }}>
-                    {nextAdvance.paidThroughShortLabel
-                      ? `Paid till ${nextAdvance.paidThroughShortLabel} • `
-                      : ''}
                     Next: <strong style={{ color: '#f5dfa2' }}>{nextAdvance.shortMonthLabel}</strong> (
                     {formatINR(nextAdvance.totalAmount)}
                     {nextAdvanceParts.length > 0 ? ` • ${nextAdvanceParts.join(' + ')}` : ''})
                   </p>
                 )}
-                {totals.loanIntDue > 0 && (
+                {isChitPaidInterestPending ? (
+                  <p className="hero-of num" style={{ margin: '5px 0 0', lineHeight: 1.35 }}>
+                    <strong style={{ color: '#86efac' }}>
+                      ✓ Chit{chits.filter((c) => c.status === 'active').length > 1 ? 's' : ''} Full Paid
+                      {fullPaidLabels.chitsFullPaidShort ? ` (${fullPaidLabels.chitsFullPaidShort})` : ''}
+                    </strong>{' '}
+                    <span style={{ color: '#f5dfa2' }}>
+                      • Interest {formatINR(totals.loanIntDue)} pending
+                    </span>
+                  </p>
+                ) : totals.loanIntDue > 0 ? (
                   <p className="hero-of num" style={{ margin: '4px 0 0', color: '#f5dfa2' }}>
                     {totals.totalDue > 0
-                      ? `Chits ${formatINR(totals.totalDue)} + Interest ${formatINR(totals.loanIntDue)}`
+                      ? `Chits ${formatINR(totals.totalDue)} + Interest ${formatINR(totals.loanIntDue)} pending`
                       : `Interest ${formatINR(totals.loanIntDue)} pending`}
                   </p>
-                )}
+                ) : isInterestPaidChitPending ? (
+                  <p className="hero-of num" style={{ margin: '4px 0 0', color: 'rgba(255,255,255,0.86)' }}>
+                    <strong style={{ color: '#86efac' }}>✓ Interest Paid</strong> • Chits{' '}
+                    {formatINR(totals.totalDue)} pending
+                  </p>
+                ) : null}
 
                 {/* Live Total With Interest directly under the actual pending value */}
                 {(showPendingInterest || Boolean(member.pendingInterest)) &&

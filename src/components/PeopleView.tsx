@@ -33,7 +33,7 @@ import {
   isFixedChit,
 } from '../utils/chitMath';
 import { loadSavedContacts, type ImportedPhoneContact } from '../utils/contacts';
-import { getPersonNextAdvanceInfo } from '../utils/advancePay';
+import { getPersonFullPaidLabels, getPersonNextAdvanceInfo } from '../utils/advancePay';
 import { getLoanLiveSummary } from '../utils/interestMath';
 import { exportAllChitsCsv } from '../utils/storage';
 import { calculateSavedPendingInterest } from '../utils/pendingInterestMath';
@@ -151,6 +151,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
       }
 
       const nextAdvance = getPersonNextAdvanceInfo(chits, activeLoans, true);
+      const fullPaidLabels = getPersonFullPaidLabels(chits, activeLoans);
 
       return {
         member: m,
@@ -173,6 +174,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         canPayAdvance,
         maxAdvancePaidMonths,
         nextAdvance,
+        fullPaidLabels,
       };
     });
   }, [data.members, data.chits, data.loans]);
@@ -748,7 +750,24 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                       {row.combinedPendingDue > 0 ? (
                         <>
-                          <span className="badge badge-pending num">{formatINR(row.combinedPendingDue)} due</span>
+                          {row.totalDue === 0 && row.loanInterestDue > 0 && row.activeChits.length > 0 ? (
+                            <>
+                              <span className="badge badge-paid num">
+                                Chit{row.activeChits.length > 1 ? 's' : ''}{' '}
+                                {row.fullPaidLabels.chitsFullPaidShort
+                                  ? `${row.fullPaidLabels.chitsFullPaidShort} `
+                                  : ''}
+                                Paid
+                              </span>
+                              <span className="badge badge-pending num">
+                                {formatINR(row.loanInterestDue)} int due
+                              </span>
+                            </>
+                          ) : (
+                            <span className="badge badge-pending num">
+                              {formatINR(row.combinedPendingDue)} due
+                            </span>
+                          )}
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -821,11 +840,9 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                       ) : (
                         <>
                           <span className="badge badge-paid num">
-                            {row.nextAdvance?.paidThroughShortLabel
-                              ? `Paid ${row.nextAdvance.paidThroughShortLabel}`
-                              : row.maxAdvancePaidMonths > 0
-                              ? `Clear • +${row.maxAdvancePaidMonths}m`
-                              : 'Clear'}
+                            {row.fullPaidLabels.allFullPaidShort
+                              ? `${row.fullPaidLabels.allFullPaidShort} Paid`
+                              : 'All Paid'}
                           </span>
                           {row.nextAdvance && (
                             <button
