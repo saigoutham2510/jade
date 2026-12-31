@@ -153,10 +153,25 @@ export const App: React.FC = () => {
     | { kind: 'chit'; chitId: string; month: number; title: string; subtitle: string; amount: number }
     | { kind: 'chit_months'; chitId: string; months: number[]; title: string; subtitle: string; amount: number }
     | { kind: 'loan'; loanId: string; title: string; subtitle: string; amount: number }
-    | { kind: 'person'; memberId: string; includeInterest: boolean; title: string; subtitle: string; amount: number }
+    | {
+        kind: 'person';
+        memberId: string;
+        includeInterest: boolean;
+        isAdvance: boolean;
+        advanceMonthLabel?: string;
+        chitAmount: number;
+        chitLabel: string;
+        loanAmount: number;
+        loanLabel: string;
+        title: string;
+        subtitle: string;
+        amount: number;
+      }
     | null
   >(null);
   const [quickPayBankStep, setQuickPayBankStep] = useState(false);
+  const [quickPayScope, setQuickPayScope] = useState<'both' | 'chits' | 'interest'>('both');
+  const [quickPayAmountStr, setQuickPayAmountStr] = useState('');
 
   // Local PIN lock state
   const [unlocked, setUnlocked] = useState<boolean>(() => !loadAppData().settings.passcodeEnabled);
@@ -1364,7 +1379,9 @@ export const App: React.FC = () => {
     memberId: string,
     includeInterest: boolean,
     mode: PaymentMode,
-    bankAccount?: string
+    bankAccount?: string,
+    scope: 'both' | 'chits' | 'interest' = 'both',
+    customAmount?: number
   ) => {
     const member = data.members.find((m) => m.id === memberId);
     const payDate = todayISO();
@@ -1376,48 +1393,123 @@ export const App: React.FC = () => {
     const additionsByLoan = new Map<string, LoanPayment[]>();
     let totalPaidNow = 0;
 
-    for (const c of data.chits) {
-      if (c.memberId !== memberId) continue;
-      for (let m = 1; m <= c.currentMonth; m++) {
-        const st = getChitMonthState(c, m);
-        if (st.remaining > 0) {
-          const entryId = generateId('pay');
-          totalPaidNow += st.remaining;
-          added.push({ chitId: c.id, month: m, entryId });
-          if (!additionsByChit.has(c.id)) additionsByChit.set(c.id, new Map());
-          additionsByChit.get(c.id)!.set(m, {
-            id: entryId,
-            amount: st.remaining,
+    const payChits = scope === 'both' || scope === 'chits';
+    const payInterest = includeInterest && (scope === 'both' || scope === 'interest');
+
+    let remainingBudget =
+      typeof customAmount === 'number' && customAmount > 0
+        ? Math.round(customAmount)
+        : Number.POSITIVE_INFINITY;
+
+    const allocateChitSlot = (
+      chitId: string,
+      month: number,
+      dueAmt: number,
+      fullNote: string,
+      partialNote: string
+    ) => {
+      if (remainingBudget <= 0 || dueAmt <= 0) return;
+      const amt = Math.min(dueAmt, remainingBudget);
+      if (amt <= 0) return;
+      const entryId = generateId('pay');
+      totalPaidNow += amt;
+      remainingBudget -= amt;
+      added.push({ chitId, month, entryId });
+      if (!additionsByChit.has(chitId)) additionsByChit.set(chitId, new Map());
+      additionsByChit.get(chitId)!.set(month, {
+        id: entryId,
+        amount: amt,
+        date: payDate,
+        mode,
+        bankAccount: chosenBank,
+        note: amt < dueAmt ? partialNote : fullNote,
+      });
+    };
+
+    const allocateLoanEntries = (loan: MoneyLoan, entries: LoanPayment[], partialNote: string) => {
+      if (remainingBudget <= 0 || entries.length === 0) return;
+      const allocated: LoanPayment[] = [];
+      for (const e of entries) {
+        if (remainingBudget <= 0) break;
+        if (remainingBudget >= e.amount) {
+          allocated.push(e);
+          addedLoanPayments.push({ loanId: loan.id, paymentId: e.id });
+          totalPaidNow += e.amount;
+          remainingBudget -= e.amount;
+        } else {
+          const partialId = generateId('lpay');
+          const partialEntry: LoanPayment = {
+            id: partialId,
+            amount: remainingBudget,
             date: payDate,
+            kind: 'interest',
             mode,
             bankAccount: chosenBank,
-            note: 'Quick Paid All',
-          });
+            note: partialNote,
+          };
+          allocated.push(partialEntry);
+          addedLoanPayments.push({ loanId: loan.id, paymentId: partialId });
+          totalPaidNow += remainingBudget;
+          remainingBudget = 0;
+        }
+      }
+      if (allocated.length > 0) {
+        const existing = additionsByLoan.get(loan.id) ?? [];
+        additionsByLoan.set(loan.id, [...existing, ...allocated]);
+      }
+    };
+
+    // Check if there are pending (current/past) dues for the selected scope
+    const pendingChitSlots: Array<{ chitId: string; month: number; ym: string; remaining: number }> = [];
+    if (payChits) {
+      for (const c of data.chits) {
+        if (c.memberId !== memberId) continue;
+        for (let m = 1; m <= c.currentMonth; m++) {
+          const st = getChitMonthState(c, m);
+          if (st.remaining > 0) {
+            const [yStr, mStr] = c.startMonth.split('-');
+            const d = new Date(Number(yStr) || 2026, (Number(mStr) || 1) - 1 + (m - 1), 1);
+            const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            pendingChitSlots.push({ chitId: c.id, month: m, ym, remaining: st.remaining });
+          }
+        }
+      }
+      // Clear oldest calendar months first
+      pendingChitSlots.sort((a, b) => a.ym.localeCompare(b.ym) || a.month - b.month);
+    }
+
+    const pendingLoanBundles: Array<{ loan: MoneyLoan; entries: LoanPayment[] }> = [];
+    if (payInterest) {
+      for (const l of data.loans) {
+        if (l.memberId !== memberId || l.status !== 'active') continue;
+        const { entries } = buildPendingInterestPayments(l, payDate, mode, chosenBank);
+        if (entries.length > 0) {
+          pendingLoanBundles.push({ loan: l, entries });
         }
       }
     }
 
-    if (includeInterest) {
-      for (const l of data.loans) {
-        if (l.memberId !== memberId || l.status !== 'active') continue;
-        const { entries, total } = buildPendingInterestPayments(l, payDate, mode, chosenBank);
-        if (entries.length > 0) {
-          additionsByLoan.set(l.id, entries);
-          for (const e of entries) {
-            addedLoanPayments.push({ loanId: l.id, paymentId: e.id });
-          }
-          totalPaidNow += total;
-        }
-      }
+    const totalScopePending =
+      pendingChitSlots.reduce((s, x) => s + x.remaining, 0) +
+      pendingLoanBundles.reduce((s, b) => s + b.entries.reduce((a, e) => a + e.amount, 0), 0);
+
+    for (const slot of pendingChitSlots) {
+      allocateChitSlot(slot.chitId, slot.month, slot.remaining, 'Quick Paid All', 'Partial Paid');
+    }
+
+    for (const bundle of pendingLoanBundles) {
+      allocateLoanEntries(bundle.loan, bundle.entries, 'Partial interest paid');
     }
 
     let isAdvance = false;
     let advanceMonthLabel = '';
+    let fullTargetForNotice = totalScopePending;
+
     if (added.length === 0 && addedLoanPayments.length === 0) {
       // Already clear for current month — pay all items for the earliest unpaid future calendar month
-      const memberChits = data.chits.filter((c) => c.memberId === memberId);
-      const memberLoans = data.loans.filter((l) => l.memberId === memberId);
-      const nextAdv = getPersonNextAdvanceInfo(memberChits, memberLoans, includeInterest);
+      const memberChits = payChits ? data.chits.filter((c) => c.memberId === memberId) : [];
+      const memberLoans = payInterest ? data.loans.filter((l) => l.memberId === memberId) : [];
+      const nextAdv = getPersonNextAdvanceInfo(memberChits, memberLoans, payInterest);
 
       if (!nextAdv) {
         showToast('All months are already paid for this person.');
@@ -1425,20 +1517,16 @@ export const App: React.FC = () => {
       }
 
       advanceMonthLabel = nextAdv.monthLabel;
+      fullTargetForNotice = nextAdv.totalAmount;
 
       for (const item of nextAdv.chits) {
-        const entryId = generateId('pay');
-        totalPaidNow += item.amount;
-        added.push({ chitId: item.chit.id, month: item.month, entryId });
-        if (!additionsByChit.has(item.chit.id)) additionsByChit.set(item.chit.id, new Map());
-        additionsByChit.get(item.chit.id)!.set(item.month, {
-          id: entryId,
-          amount: item.amount,
-          date: payDate,
-          mode,
-          bankAccount: chosenBank,
-          note: `Advance Paid (${nextAdv.shortMonthLabel})`,
-        });
+        allocateChitSlot(
+          item.chit.id,
+          item.month,
+          item.amount,
+          `Advance Paid (${nextAdv.shortMonthLabel})`,
+          `Partial Advance (${nextAdv.shortMonthLabel})`
+        );
       }
 
       for (const item of nextAdv.loans) {
@@ -1453,9 +1541,7 @@ export const App: React.FC = () => {
           note: `M${item.cycle} interest (Advance ${nextAdv.shortMonthLabel})`,
           cycleMonth: item.cycle,
         };
-        additionsByLoan.set(item.loan.id, [entry]);
-        addedLoanPayments.push({ loanId: item.loan.id, paymentId });
-        totalPaidNow += item.amount;
+        allocateLoanEntries(item.loan, [entry], `Partial advance interest (${nextAdv.shortMonthLabel})`);
       }
 
       if (added.length === 0 && addedLoanPayments.length === 0) {
@@ -1464,6 +1550,10 @@ export const App: React.FC = () => {
       }
       isAdvance = true;
     }
+
+    const isPartial = totalPaidNow < fullTargetForNotice;
+    const scopeTag =
+      scope === 'chits' ? ' (Chits)' : scope === 'interest' ? ' (Interest)' : '';
 
     updateData((prev) => ({
       ...prev,
@@ -1489,8 +1579,8 @@ export const App: React.FC = () => {
 
     showToast(
       isAdvance
-        ? `Paid ${advanceMonthLabel} in advance (${formatINR(totalPaidNow)}) via ${modeLabel} ✓`
-        : `Paid ${formatINR(totalPaidNow)} via ${modeLabel} ✓`,
+        ? `${isPartial ? 'Partial ' : ''}Paid ${advanceMonthLabel}${scopeTag} (${formatINR(totalPaidNow)}) via ${modeLabel} ✓`
+        : `${isPartial ? 'Partial ' : ''}Paid${scopeTag} ${formatINR(totalPaidNow)} via ${modeLabel} ✓`,
       {
         undoAction: () => {
           if (added.length > 0) {
@@ -1545,25 +1635,40 @@ export const App: React.FC = () => {
     }
 
     let loanDue = 0;
+    let loanDueCount = 0;
     if (includeInterest) {
       for (const l of data.loans) {
         if (l.memberId !== memberId || l.status !== 'active') continue;
         const sum = getLoanLiveSummary(l);
-        if (sum.interestBalanceDue > 0) loanDue += sum.interestBalanceDue;
+        if (sum.interestBalanceDue > 0) {
+          loanDue += sum.interestBalanceDue;
+          loanDueCount += 1;
+        }
       }
     }
 
     const totalDue = chitDue + loanDue;
     if (totalDue > 0) {
-      const parts: string[] = [];
-      if (chitDue > 0) parts.push(`${chitDueMonths} chit month${chitDueMonths > 1 ? 's' : ''}`);
-      if (loanDue > 0) parts.push('interest due');
+      const chitLabel =
+        chitDue > 0 ? `${chitDueMonths} chit month${chitDueMonths > 1 ? 's' : ''}` : '';
+      const loanLabel =
+        loanDue > 0 ? (loanDueCount > 1 ? `${loanDueCount} interest loans` : 'interest due') : '';
+      const initialScope: 'both' | 'chits' | 'interest' =
+        chitDue > 0 && loanDue > 0 ? 'both' : chitDue > 0 ? 'chits' : 'interest';
+      const parts = [chitLabel, loanLabel].filter(Boolean);
+      setQuickPayScope(initialScope);
+      setQuickPayAmountStr(String(totalDue));
       setPendingQuickPay({
         kind: 'person',
         memberId,
         includeInterest,
+        isAdvance: false,
+        chitAmount: chitDue,
+        chitLabel: chitLabel || 'Chits',
+        loanAmount: loanDue,
+        loanLabel: loanLabel || 'Interest',
         title: member?.name ?? 'Member',
-        subtitle: `Pay all due (${parts.join(' + ')})`,
+        subtitle: `Pay due (${parts.join(' + ')})`,
         amount: totalDue,
       });
       return;
@@ -1579,18 +1684,34 @@ export const App: React.FC = () => {
       return;
     }
 
-    const parts: string[] = [];
-    if (nextAdv.chits.length > 0) {
-      parts.push(`${nextAdv.chits.length} chit${nextAdv.chits.length > 1 ? 's' : ''}`);
-    }
-    if (nextAdv.loans.length > 0) {
-      parts.push(nextAdv.loans.length > 1 ? `${nextAdv.loans.length} interest loans` : 'interest');
-    }
+    const advChitAmt = nextAdv.chits.reduce((s, i) => s + i.amount, 0);
+    const advLoanAmt = nextAdv.loans.reduce((s, i) => s + i.amount, 0);
+    const chitLabel =
+      nextAdv.chits.length > 0
+        ? `${nextAdv.chits.length} chit${nextAdv.chits.length > 1 ? 's' : ''}`
+        : '';
+    const loanLabel =
+      nextAdv.loans.length > 0
+        ? nextAdv.loans.length > 1
+          ? `${nextAdv.loans.length} interest loans`
+          : 'interest'
+        : '';
+    const initialScope: 'both' | 'chits' | 'interest' =
+      advChitAmt > 0 && advLoanAmt > 0 ? 'both' : advChitAmt > 0 ? 'chits' : 'interest';
+    const parts = [chitLabel, loanLabel].filter(Boolean);
 
+    setQuickPayScope(initialScope);
+    setQuickPayAmountStr(String(nextAdv.totalAmount));
     setPendingQuickPay({
       kind: 'person',
       memberId,
       includeInterest,
+      isAdvance: true,
+      advanceMonthLabel: nextAdv.monthLabel,
+      chitAmount: advChitAmt,
+      chitLabel: chitLabel || 'Chits',
+      loanAmount: advLoanAmt,
+      loanLabel: loanLabel || 'Interest',
       title: member?.name ?? 'Member',
       subtitle: `Pay ${nextAdv.itemCount > 1 ? 'All ' : ''}${nextAdv.monthLabel} in advance (${parts.join(' + ')})`,
       amount: nextAdv.totalAmount,
@@ -1600,6 +1721,31 @@ export const App: React.FC = () => {
   const handleConfirmQuickPayMode = (mode: PaymentMode, bankAccount?: string) => {
     const req = pendingQuickPay;
     if (!req) return;
+    if (req.kind === 'person') {
+      const scopeMax =
+        quickPayScope === 'chits'
+          ? req.chitAmount
+          : quickPayScope === 'interest'
+          ? req.loanAmount
+          : req.chitAmount + req.loanAmount;
+      const parsed = Math.round(Number(quickPayAmountStr.replace(/,/g, '').trim()) || 0);
+      if (parsed <= 0) {
+        showToast('Enter a valid amount greater than ₹0');
+        return;
+      }
+      const payAmt = Math.min(parsed, scopeMax);
+      setPendingQuickPay(null);
+      setQuickPayBankStep(false);
+      executeQuickPayAllForPerson(
+        req.memberId,
+        req.includeInterest,
+        mode,
+        bankAccount,
+        quickPayScope,
+        payAmt
+      );
+      return;
+    }
     setPendingQuickPay(null);
     setQuickPayBankStep(false);
     if (req.kind === 'chit') {
@@ -1608,8 +1754,6 @@ export const App: React.FC = () => {
       executeMarkMonthsPaid(req.chitId, req.months, mode, bankAccount);
     } else if (req.kind === 'loan') {
       executeQuickPayLoanInterest(req.loanId, mode, bankAccount);
-    } else if (req.kind === 'person') {
-      executeQuickPayAllForPerson(req.memberId, req.includeInterest, mode, bankAccount);
     }
   };
 
@@ -2450,113 +2594,262 @@ export const App: React.FC = () => {
         )}
       </Suspense>
 
-      {/* Instant 1-Tap Payment Mode Picker (UPI / Cash / Bank + Bank Account) whenever clicking Paid */}
+      {/* Instant Payment Sheet (Both / Chits / Interest + Full or Partial Amount + UPI / Cash / Bank) */}
       <BottomSheet
         open={Boolean(pendingQuickPay)}
         onClose={() => {
           setPendingQuickPay(null);
           setQuickPayBankStep(false);
         }}
-        title="How was this paid?"
+        title={pendingQuickPay?.kind === 'person' ? 'Record Payment' : 'How was this paid?'}
       >
-        {pendingQuickPay && (
-          <div className="list-stack" style={{ gap: 13 }}>
-            <div
-              className="card"
-              style={{
-                background: 'var(--bg-subtle)',
-                padding: '11px 13px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
-              }}
-            >
-              <div style={{ minWidth: 0 }}>
-                <p className="row-title" style={{ fontSize: 15 }}>
-                  {pendingQuickPay.title}
-                </p>
-                <p className="row-meta">{pendingQuickPay.subtitle}</p>
-              </div>
-              <span
-                className="num"
+        {pendingQuickPay && (() => {
+          const isPerson = pendingQuickPay.kind === 'person';
+          const hasBoth = isPerson && pendingQuickPay.chitAmount > 0 && pendingQuickPay.loanAmount > 0;
+          const scopeFullAmount = isPerson
+            ? quickPayScope === 'chits'
+              ? pendingQuickPay.chitAmount
+              : quickPayScope === 'interest'
+              ? pendingQuickPay.loanAmount
+              : pendingQuickPay.chitAmount + pendingQuickPay.loanAmount
+            : pendingQuickPay.amount;
+          const enteredAmount = isPerson
+            ? Math.round(Number(quickPayAmountStr.replace(/,/g, '').trim()) || 0)
+            : pendingQuickPay.amount;
+          const displayAmount = isPerson
+            ? Math.min(Math.max(0, enteredAmount), scopeFullAmount)
+            : pendingQuickPay.amount;
+          const isPartialNow = isPerson && enteredAmount > 0 && enteredAmount < scopeFullAmount;
+          const isOverMax = isPerson && enteredAmount > scopeFullAmount;
+
+          const activeSubtitle = isPerson
+            ? pendingQuickPay.isAdvance
+              ? quickPayScope === 'chits'
+                ? `Advance ${pendingQuickPay.advanceMonthLabel ?? ''} • Chits Only (${pendingQuickPay.chitLabel})`
+                : quickPayScope === 'interest'
+                ? `Advance ${pendingQuickPay.advanceMonthLabel ?? ''} • Interest Only (${pendingQuickPay.loanLabel})`
+                : pendingQuickPay.subtitle
+              : quickPayScope === 'chits'
+              ? `Chits Only (${pendingQuickPay.chitLabel})`
+              : quickPayScope === 'interest'
+              ? `Interest Only (${pendingQuickPay.loanLabel})`
+              : pendingQuickPay.subtitle
+            : pendingQuickPay.subtitle;
+
+          return (
+            <div className="list-stack" style={{ gap: 13 }}>
+              <div
+                className="card"
                 style={{
-                  fontSize: 18,
-                  fontWeight: 800,
-                  color: 'var(--brand-primary-text)',
-                  flexShrink: 0,
+                  background: 'var(--bg-subtle)',
+                  padding: '11px 13px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
                 }}
               >
-                {formatINR(pendingQuickPay.amount)}
-              </span>
-            </div>
+                <div style={{ minWidth: 0 }}>
+                  <p className="row-title" style={{ fontSize: 15 }}>
+                    {pendingQuickPay.title}
+                  </p>
+                  <p className="row-meta">{activeSubtitle}</p>
+                </div>
+                <span
+                  className="num"
+                  style={{
+                    fontSize: 18,
+                    fontWeight: 800,
+                    color: 'var(--brand-primary-text)',
+                    flexShrink: 0,
+                  }}
+                >
+                  {formatINR(displayAmount)}
+                </span>
+              </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 9 }}>
-              {(
-                [
-                  ['UPI', 'GPay / PhonePe', Smartphone],
-                  ['Cash', 'In hand', Banknote],
-                  ['Bank', 'Pick account', Building2],
-                ] as Array<[PaymentMode, string, React.FC<{ size?: number }>]>
-              ).map(([modeKey, sub, Icon]) => {
-                const isBankActive = modeKey === 'Bank' && quickPayBankStep;
-                return (
-                  <button
-                    key={modeKey}
-                    type="button"
-                    className="card card-interactive"
-                    style={{
-                      padding: '14px 8px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: 6,
-                      textAlign: 'center',
-                      borderColor: isBankActive ? 'var(--brand-primary)' : 'var(--border-strong)',
-                      background: isBankActive ? 'var(--brand-primary-soft)' : undefined,
-                    }}
-                    onClick={() => {
-                      if (modeKey === 'Bank') {
-                        setQuickPayBankStep(true);
-                      } else {
-                        handleConfirmQuickPayMode(modeKey);
-                      }
-                    }}
-                  >
-                    <span
+              {/* Scope Selector when BOTH Chits & Interest exist */}
+              {hasBoth && (
+                <div className="field-group" style={{ gap: 6 }}>
+                  <span className="field-label">What are they paying?</span>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
+                    {(
+                      [
+                        ['both', 'Both', pendingQuickPay.chitAmount + pendingQuickPay.loanAmount],
+                        ['chits', 'Chits Only', pendingQuickPay.chitAmount],
+                        ['interest', 'Interest Only', pendingQuickPay.loanAmount],
+                      ] as Array<['both' | 'chits' | 'interest', string, number]>
+                    ).map(([scopeKey, label, amt]) => {
+                      const active = quickPayScope === scopeKey;
+                      return (
+                        <button
+                          key={scopeKey}
+                          type="button"
+                          className="card card-interactive"
+                          style={{
+                            padding: '9px 6px',
+                            textAlign: 'center',
+                            borderColor: active ? 'var(--brand-primary)' : 'var(--border-subtle)',
+                            background: active ? 'var(--brand-primary-soft)' : 'var(--bg-surface)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 2,
+                          }}
+                          onClick={() => {
+                            setQuickPayScope(scopeKey);
+                            setQuickPayAmountStr(String(amt));
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: active ? 'var(--brand-primary-text)' : 'var(--ink-primary)',
+                            }}
+                          >
+                            {label}
+                          </span>
+                          <span
+                            className="num"
+                            style={{
+                              fontSize: 12.5,
+                              fontWeight: 800,
+                              color: active ? 'var(--brand-primary-text)' : 'var(--ink-secondary)',
+                            }}
+                          >
+                            {formatINR(amt)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Full / Partial Amount Input */}
+              {isPerson && (
+                <div className="field-group" style={{ gap: 5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <label className="field-label" htmlFor="quick-pay-amt-input" style={{ margin: 0 }}>
+                      Amount Received (Full or Partial)
+                    </label>
+                    {enteredAmount !== scopeFullAmount ? (
+                      <button
+                        type="button"
+                        className="num"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: 'var(--brand-primary-text)',
+                          padding: 0,
+                        }}
+                        onClick={() => setQuickPayAmountStr(String(scopeFullAmount))}
+                      >
+                        Reset Full ({formatINR(scopeFullAmount)})
+                      </button>
+                    ) : (
+                      <span
+                        className="badge badge-paid"
+                        style={{ fontSize: 10.5, padding: '2px 7px' }}
+                      >
+                        Full
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    id="quick-pay-amt-input"
+                    type="text"
+                    inputMode="numeric"
+                    className="field-input num"
+                    style={{ fontSize: 16, fontWeight: 700 }}
+                    value={quickPayAmountStr}
+                    onChange={(e) => setQuickPayAmountStr(e.target.value.replace(/[^0-9,]/g, ''))}
+                    placeholder={String(scopeFullAmount)}
+                  />
+                  {isPartialNow && (
+                    <p className="helper-text num" style={{ margin: 0, color: 'var(--brand-gold-ink-strong)', fontWeight: 600 }}>
+                      Partial payment — {formatINR(scopeFullAmount - enteredAmount)} will remain due
+                    </p>
+                  )}
+                  {isOverMax && (
+                    <p className="helper-text num" style={{ margin: 0, color: 'var(--ink-secondary)' }}>
+                      Max for this selection is {formatINR(scopeFullAmount)} (will apply full {formatINR(scopeFullAmount)})
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 9 }}>
+                {(
+                  [
+                    ['UPI', 'GPay / PhonePe', Smartphone],
+                    ['Cash', 'In hand', Banknote],
+                    ['Bank', 'Pick account', Building2],
+                  ] as Array<[PaymentMode, string, React.FC<{ size?: number }>]>
+                ).map(([modeKey, sub, Icon]) => {
+                  const isBankActive = modeKey === 'Bank' && quickPayBankStep;
+                  const disabledAmt = isPerson && enteredAmount <= 0;
+                  return (
+                    <button
+                      key={modeKey}
+                      type="button"
+                      disabled={disabledAmt}
+                      className="card card-interactive"
                       style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 12,
-                        background: isBankActive ? 'var(--brand-primary)' : 'var(--brand-primary-soft)',
-                        color: isBankActive ? '#ffffff' : 'var(--brand-primary-text)',
-                        display: 'inline-flex',
+                        padding: '14px 8px',
+                        display: 'flex',
+                        flexDirection: 'column',
                         alignItems: 'center',
-                        justifyContent: 'center',
+                        gap: 6,
+                        textAlign: 'center',
+                        opacity: disabledAmt ? 0.45 : 1,
+                        borderColor: isBankActive ? 'var(--brand-primary)' : 'var(--border-strong)',
+                        background: isBankActive ? 'var(--brand-primary-soft)' : undefined,
+                      }}
+                      onClick={() => {
+                        if (modeKey === 'Bank') {
+                          setQuickPayBankStep(true);
+                        } else {
+                          handleConfirmQuickPayMode(modeKey);
+                        }
                       }}
                     >
-                      <Icon size={20} />
-                    </span>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-primary)' }}>
-                      {modeKey}
-                    </span>
-                    <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{sub}</span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 12,
+                          background: isBankActive ? 'var(--brand-primary)' : 'var(--brand-primary-soft)',
+                          color: isBankActive ? '#ffffff' : 'var(--brand-primary-text)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon size={20} />
+                      </span>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink-primary)' }}>
+                        {modeKey}
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {quickPayBankStep && (
-              <BankAccountPicker
-                bankAccounts={data.settings.bankAccounts}
-                onSelect={(acc) => handleConfirmQuickPayMode('Bank', acc)}
-                onAddBankAccount={handleAddBankAccount}
-                label="Received in Which Bank Account?"
-                instantAction
-              />
-            )}
-          </div>
-        )}
+              {quickPayBankStep && (
+                <BankAccountPicker
+                  bankAccounts={data.settings.bankAccounts}
+                  onSelect={(acc) => handleConfirmQuickPayMode('Bank', acc)}
+                  onAddBankAccount={handleAddBankAccount}
+                  label="Received in Which Bank Account?"
+                  instantAction
+                />
+              )}
+            </div>
+          );
+        })()}
       </BottomSheet>
 
       {/* 1-Tap Private Data Import Confirmation Sheet */}

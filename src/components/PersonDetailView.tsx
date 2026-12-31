@@ -953,7 +953,11 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                     onClick={() => onQuickPayAllForPerson(member.id)}
                   >
                     <CheckCheck size={12} />
-                    Pay All
+                    {totals.totalDue > 0 && totals.loanIntDue > 0
+                      ? 'Pay All'
+                      : totals.loanIntDue > 0
+                      ? 'Pay Interest'
+                      : 'Pay All Chits'}
                   </button>
                   <button
                     type="button"
