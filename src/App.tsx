@@ -34,12 +34,12 @@ import {
   formatPaymentMode,
   generateId,
   getCalendarMonthLabel,
-  getChitAdvanceStatus,
   getChitDisplayName,
   getChitMonthState,
   getRealtimeCurrentMonth,
   todayISO,
 } from './utils/chitMath';
+import { getPersonNextAdvanceInfo } from './utils/advancePay';
 import { formatShortDate, getLoanLiveSummary } from './utils/interestMath';
 import {
   createEmptyData,
@@ -1412,49 +1412,50 @@ export const App: React.FC = () => {
     }
 
     let isAdvance = false;
+    let advanceMonthLabel = '';
     if (added.length === 0 && addedLoanPayments.length === 0) {
-      // Already clear for current month — pay the next upcoming month in advance
-      for (const c of data.chits) {
-        if (c.memberId !== memberId || c.status !== 'active') continue;
-        const { nextAdvanceMonth } = getChitAdvanceStatus(c);
-        if (nextAdvanceMonth === null) continue;
-        const st = getChitMonthState(c, nextAdvanceMonth);
-        if (st.remaining > 0) {
-          const entryId = generateId('pay');
-          totalPaidNow += st.remaining;
-          added.push({ chitId: c.id, month: nextAdvanceMonth, entryId });
-          if (!additionsByChit.has(c.id)) additionsByChit.set(c.id, new Map());
-          additionsByChit.get(c.id)!.set(nextAdvanceMonth, {
-            id: entryId,
-            amount: st.remaining,
-            date: payDate,
-            mode,
-            bankAccount: chosenBank,
-            note: 'Advance Paid',
-          });
-        }
+      // Already clear for current month — pay all items for the earliest unpaid future calendar month
+      const memberChits = data.chits.filter((c) => c.memberId === memberId);
+      const memberLoans = data.loans.filter((l) => l.memberId === memberId);
+      const nextAdv = getPersonNextAdvanceInfo(memberChits, memberLoans, includeInterest);
+
+      if (!nextAdv) {
+        showToast('All months are already paid for this person.');
+        return;
       }
 
-      if (includeInterest) {
-        for (const l of data.loans) {
-          if (l.memberId !== memberId || l.status !== 'active') continue;
-          const sum = getLoanLiveSummary(l);
-          if (sum.monthlyInterestOnRemaining <= 0) continue;
-          const paymentId = generateId('lpay');
-          const entry: LoanPayment = {
-            id: paymentId,
-            amount: sum.monthlyInterestOnRemaining,
-            date: payDate,
-            kind: 'interest',
-            mode,
-            bankAccount: chosenBank,
-            note: `M${sum.nextDueCycle} interest (Advance Paid)`,
-            cycleMonth: sum.nextDueCycle,
-          };
-          additionsByLoan.set(l.id, [entry]);
-          addedLoanPayments.push({ loanId: l.id, paymentId });
-          totalPaidNow += sum.monthlyInterestOnRemaining;
-        }
+      advanceMonthLabel = nextAdv.monthLabel;
+
+      for (const item of nextAdv.chits) {
+        const entryId = generateId('pay');
+        totalPaidNow += item.amount;
+        added.push({ chitId: item.chit.id, month: item.month, entryId });
+        if (!additionsByChit.has(item.chit.id)) additionsByChit.set(item.chit.id, new Map());
+        additionsByChit.get(item.chit.id)!.set(item.month, {
+          id: entryId,
+          amount: item.amount,
+          date: payDate,
+          mode,
+          bankAccount: chosenBank,
+          note: `Advance Paid (${nextAdv.shortMonthLabel})`,
+        });
+      }
+
+      for (const item of nextAdv.loans) {
+        const paymentId = generateId('lpay');
+        const entry: LoanPayment = {
+          id: paymentId,
+          amount: item.amount,
+          date: payDate,
+          kind: 'interest',
+          mode,
+          bankAccount: chosenBank,
+          note: `M${item.cycle} interest (Advance ${nextAdv.shortMonthLabel})`,
+          cycleMonth: item.cycle,
+        };
+        additionsByLoan.set(item.loan.id, [entry]);
+        addedLoanPayments.push({ loanId: item.loan.id, paymentId });
+        totalPaidNow += item.amount;
       }
 
       if (added.length === 0 && addedLoanPayments.length === 0) {
@@ -1488,7 +1489,7 @@ export const App: React.FC = () => {
 
     showToast(
       isAdvance
-        ? `Paid next month in advance (${formatINR(totalPaidNow)}) via ${modeLabel} ✓`
+        ? `Paid ${advanceMonthLabel} in advance (${formatINR(totalPaidNow)}) via ${modeLabel} ✓`
         : `Paid ${formatINR(totalPaidNow)} via ${modeLabel} ✓`,
       {
         undoAction: () => {
@@ -1568,26 +1569,22 @@ export const App: React.FC = () => {
       return;
     }
 
-    // Check advance payment amount
-    let advTotal = 0;
-    for (const c of data.chits) {
-      if (c.memberId !== memberId || c.status !== 'active') continue;
-      const { nextAdvanceMonth } = getChitAdvanceStatus(c);
-      if (nextAdvanceMonth === null) continue;
-      const st = getChitMonthState(c, nextAdvanceMonth);
-      if (st.remaining > 0) advTotal += st.remaining;
-    }
-    if (includeInterest) {
-      for (const l of data.loans) {
-        if (l.memberId !== memberId || l.status !== 'active') continue;
-        const sum = getLoanLiveSummary(l);
-        if (sum.monthlyInterestOnRemaining > 0) advTotal += sum.monthlyInterestOnRemaining;
-      }
-    }
+    // Check next unpaid future calendar month across this person's active chits & loans
+    const memberChits = data.chits.filter((c) => c.memberId === memberId);
+    const memberLoans = data.loans.filter((l) => l.memberId === memberId);
+    const nextAdv = getPersonNextAdvanceInfo(memberChits, memberLoans, includeInterest);
 
-    if (advTotal <= 0) {
+    if (!nextAdv) {
       showToast('All months are already paid for this person.');
       return;
+    }
+
+    const parts: string[] = [];
+    if (nextAdv.chits.length > 0) {
+      parts.push(`${nextAdv.chits.length} chit${nextAdv.chits.length > 1 ? 's' : ''}`);
+    }
+    if (nextAdv.loans.length > 0) {
+      parts.push(nextAdv.loans.length > 1 ? `${nextAdv.loans.length} interest loans` : 'interest');
     }
 
     setPendingQuickPay({
@@ -1595,8 +1592,8 @@ export const App: React.FC = () => {
       memberId,
       includeInterest,
       title: member?.name ?? 'Member',
-      subtitle: 'Next Month in Advance',
-      amount: advTotal,
+      subtitle: `Pay ${nextAdv.itemCount > 1 ? 'All ' : ''}${nextAdv.monthLabel} in advance (${parts.join(' + ')})`,
+      amount: nextAdv.totalAmount,
     });
   };
 

@@ -33,6 +33,7 @@ import {
   isFixedChit,
 } from '../utils/chitMath';
 import { loadSavedContacts, type ImportedPhoneContact } from '../utils/contacts';
+import { getPersonNextAdvanceInfo } from '../utils/advancePay';
 import { getLoanLiveSummary } from '../utils/interestMath';
 import { exportAllChitsCsv } from '../utils/storage';
 import { calculateSavedPendingInterest } from '../utils/pendingInterestMath';
@@ -149,6 +150,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         }
       }
 
+      const nextAdvance = getPersonNextAdvanceInfo(chits, activeLoans, true);
+
       return {
         member: m,
         chits,
@@ -169,6 +172,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
         savedPendingInterest: calculateSavedPendingInterest(m.pendingInterest, chits, activeLoans),
         canPayAdvance,
         maxAdvancePaidMonths,
+        nextAdvance,
       };
     });
   }, [data.members, data.chits, data.loans]);
@@ -817,27 +821,34 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                       ) : (
                         <>
                           <span className="badge badge-paid num">
-                            {row.maxAdvancePaidMonths > 0
+                            {row.nextAdvance?.paidThroughShortLabel
+                              ? `Paid ${row.nextAdvance.paidThroughShortLabel}`
+                              : row.maxAdvancePaidMonths > 0
                               ? `Clear • +${row.maxAdvancePaidMonths}m`
                               : 'Clear'}
                           </span>
-                          {row.canPayAdvance && (
+                          {row.nextAdvance && (
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className="btn btn-secondary btn-sm num"
                               style={{
                                 background: 'var(--status-paid-bg)',
                                 color: 'var(--status-paid)',
-                                width: 32,
-                                height: 32,
-                                minHeight: 32,
-                                padding: 0,
+                                height: 28,
+                                minHeight: 28,
+                                padding: '0 8px',
+                                fontSize: 11.2,
+                                fontWeight: 700,
+                                borderRadius: 8,
+                                gap: 3,
+                                whiteSpace: 'nowrap',
                               }}
-                              title="Pay next month in advance"
-                              aria-label={`Pay next month in advance for ${row.member.name}`}
+                              title={`Pay ${row.nextAdvance.itemCount > 1 ? 'all ' : ''}${row.nextAdvance.monthLabel} (${formatINR(row.nextAdvance.totalAmount)}) in advance`}
+                              aria-label={`Pay ${row.nextAdvance.monthLabel} in advance for ${row.member.name}`}
                               onClick={() => onQuickPayAllForPerson(row.member.id)}
                             >
-                              <Check size={15} />
+                              <Check size={12} />
+                              Pay {row.nextAdvance.shortMonthLabel}
                             </button>
                           )}
                         </>

@@ -43,6 +43,7 @@ import {
   isFixedChitValue,
   todayISO,
 } from '../utils/chitMath';
+import { getPersonNextAdvanceInfo } from '../utils/advancePay';
 import { getLoanLiveSummary } from '../utils/interestMath';
 import {
   composeCombinedMemberReminderMessage,
@@ -779,6 +780,24 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
           return lines.join('\n');
         };
 
+        const nextAdvance =
+          totals.combinedPendingDue === 0
+            ? getPersonNextAdvanceInfo(chits, loans, true)
+            : null;
+        const nextAdvanceParts: string[] = [];
+        if (nextAdvance) {
+          if (nextAdvance.chits.length > 0) {
+            nextAdvanceParts.push(
+              `${nextAdvance.chits.length} ${nextAdvance.chits.length === 1 ? 'chit' : 'chits'}`
+            );
+          }
+          if (nextAdvance.loans.length > 0) {
+            nextAdvanceParts.push(
+              nextAdvance.loans.length > 1 ? `${nextAdvance.loans.length} loans` : 'interest'
+            );
+          }
+        }
+
         return (
           <section className="hero-card" style={{ padding: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
@@ -792,6 +811,16 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                 >
                   {totals.combinedPendingDue > 0 ? formatINR(totals.combinedPendingDue) : 'All Paid'}
                 </p>
+                {totals.combinedPendingDue === 0 && nextAdvance && (
+                  <p className="hero-of num" style={{ margin: '4px 0 0', color: 'rgba(255,255,255,0.88)' }}>
+                    {nextAdvance.paidThroughShortLabel
+                      ? `Paid till ${nextAdvance.paidThroughShortLabel} • `
+                      : ''}
+                    Next: <strong style={{ color: '#f5dfa2' }}>{nextAdvance.shortMonthLabel}</strong> (
+                    {formatINR(nextAdvance.totalAmount)}
+                    {nextAdvanceParts.length > 0 ? ` • ${nextAdvanceParts.join(' + ')}` : ''})
+                  </p>
+                )}
                 {totals.loanIntDue > 0 && (
                   <p className="hero-of num" style={{ margin: '4px 0 0', color: '#f5dfa2' }}>
                     {totals.totalDue > 0
@@ -853,7 +882,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                     </div>
                   )}
               </div>
-              {totals.combinedPendingDue > 0 && (
+              {totals.combinedPendingDue > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flexShrink: 0 }}>
                   <button
                     type="button"
@@ -908,6 +937,33 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                     + Interest
                   </button>
                 </div>
+              ) : (
+                nextAdvance && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm num"
+                      style={{
+                        background: 'rgba(245, 223, 162, 0.22)',
+                        color: '#f5dfa2',
+                        border: '1px solid rgba(245, 223, 162, 0.42)',
+                        minHeight: 32,
+                        padding: '5px 11px',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        gap: 5,
+                        borderRadius: 10,
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={`Pay ${nextAdvance.itemCount > 1 ? 'all ' : ''}${nextAdvance.monthLabel} (${formatINR(nextAdvance.totalAmount)}) in advance`}
+                      onClick={() => onQuickPayAllForPerson(member.id)}
+                    >
+                      <CheckCheck size={13} />
+                      Pay {nextAdvance.itemCount > 1 ? 'All ' : ''}
+                      {nextAdvance.shortMonthLabel}
+                    </button>
+                  </div>
+                )
               )}
             </div>
 
