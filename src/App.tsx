@@ -36,6 +36,7 @@ import {
   getCalendarMonthLabel,
   getChitDisplayName,
   getChitMonthState,
+  getCurrentYearMonth,
   getRealtimeCurrentMonth,
   todayISO,
 } from './utils/chitMath';
@@ -119,8 +120,33 @@ interface ToastState {
   receiptAction?: () => void;
 }
 
+function autoRolloverActiveChits(appData: AppData): { data: AppData; rolledCount: number } {
+  if (appData.isSampleData) return { data: appData, rolledCount: 0 };
+  let rolledCount = 0;
+  const nextChits = appData.chits.map((c) => {
+    if (c.status !== 'active') return c;
+    const realM = getRealtimeCurrentMonth(c.startMonth, c.durationMonths);
+    if (c.currentMonth < realM) {
+      rolledCount += 1;
+      return { ...c, currentMonth: realM };
+    }
+    return c;
+  });
+  if (rolledCount === 0) return { data: appData, rolledCount: 0 };
+  return {
+    data: { ...appData, chits: nextChits },
+    rolledCount,
+  };
+}
+
 export const App: React.FC = () => {
-  const [data, setData] = useState<AppData>(() => loadAppData());
+  const initialRolloverCountRef = useRef<number>(0);
+  const [data, setData] = useState<AppData>(() => {
+    const res = autoRolloverActiveChits(loadAppData());
+    initialRolloverCountRef.current = res.rolledCount;
+    return res.data;
+  });
+  const lastCalendarMonthRef = useRef<string>(getCurrentYearMonth());
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [peopleInitialFilter, setPeopleInitialFilter] = useState<'all' | 'due'>('all');
   const [interestInitialDueFilter, setInterestInitialDueFilter] = useState<'all' | 'due'>('all');
@@ -240,9 +266,11 @@ export const App: React.FC = () => {
       setSyncConfig(result.config);
       syncConfigRef.current = result.config;
       if (result.data) {
-        skipNextAutoPushRef.current = true;
-        setData(result.data);
-        dataRef.current = result.data;
+        const rolled = autoRolloverActiveChits(result.data);
+        // Only skip auto-push if no local rollover changes were needed on top of pulled data
+        skipNextAutoPushRef.current = rolled.rolledCount === 0;
+        setData(rolled.data);
+        dataRef.current = rolled.data;
       }
       setSyncStatus('synced');
       if (!silent || result.action === 'pulled' || result.action === 'merged') {
@@ -265,6 +293,36 @@ export const App: React.FC = () => {
     const t = setTimeout(() => setToast(null), toast.durationMs);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Notify once on startup if active chits were auto-rolled to the new calendar month
+  useEffect(() => {
+    if (!unlocked || initialRolloverCountRef.current <= 0) return;
+    const count = initialRolloverCountRef.current;
+    initialRolloverCountRef.current = 0;
+    const curLabel = getCalendarMonthLabel(getCurrentYearMonth(), 1);
+    showToast(`Auto-updated ${count} active chit${count > 1 ? 's' : ''} to ${curLabel} ✓`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlocked]);
+
+  // Automatically roll active chits forward if the calendar crosses into a new month while open
+  const checkAndRolloverMonth = () => {
+    const nowYM = getCurrentYearMonth();
+    if (nowYM === lastCalendarMonthRef.current) return;
+    lastCalendarMonthRef.current = nowYM;
+    const res = autoRolloverActiveChits(dataRef.current);
+    if (res.rolledCount > 0) {
+      setData(res.data);
+      dataRef.current = res.data;
+      const curLabel = getCalendarMonthLabel(nowYM, 1);
+      showToast(`New month! Updated ${res.rolledCount} active chit${res.rolledCount > 1 ? 's' : ''} to ${curLabel} ✓`);
+    }
+  };
+
+  useEffect(() => {
+    const timer = window.setInterval(checkAndRolloverMonth, 60_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Detect 1-tap private data import link (#importgz=... or #import=...)
   useEffect(() => {
@@ -347,13 +405,14 @@ export const App: React.FC = () => {
     return () => mq.removeEventListener('change', onChange);
   }, [data.settings.themeMode]);
 
-  // Auto-lock (>30s background) + auto-pull encrypted vault on returning to Jade (>15s background)
+  // Auto-lock (>30s background) + auto-rollover month + auto-pull encrypted vault on returning to Jade (>15s background)
   const hiddenAtRef = useRef<number | null>(null);
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         hiddenAtRef.current = Date.now();
       } else if (document.visibilityState === 'visible') {
+        checkAndRolloverMonth();
         const awayMs = hiddenAtRef.current ? Date.now() - hiddenAtRef.current : 0;
         if (data.settings.passcodeEnabled && awayMs >= 30_000) {
           setUnlocked(false);
