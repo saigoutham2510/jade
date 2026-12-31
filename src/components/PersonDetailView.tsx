@@ -1952,6 +1952,8 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                     }
                     const earlierUnpaidMonths = unpaidDueMonths.filter((m) => m !== chit.currentMonth);
                     const curMoShort = getCalendarMonthLabel(chit.startMonth, chit.currentMonth).replace(' 20', ' ');
+                    const lastPaidMonth = adv.paidThroughMonth ?? chit.currentMonth;
+                    const lastPaidShort = getCalendarMonthLabel(chit.startMonth, lastPaidMonth).replace(' 20', ' ');
 
                     return (
                       <>
@@ -2023,11 +2025,11 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                                   padding: '0 10px',
                                   whiteSpace: 'nowrap',
                                 }}
-                                title={`View ${getCalendarMonthLabel(chit.startMonth, chit.currentMonth)} payment`}
-                                onClick={() => onOpenCollect(chit.id, chit.currentMonth)}
+                                title={`View ${getCalendarMonthLabel(chit.startMonth, lastPaidMonth)} payment`}
+                                onClick={() => onOpenCollect(chit.id, lastPaidMonth)}
                               >
                                 <Check size={14} />
-                                {curMoShort} Paid
+                                {lastPaidShort} Paid
                               </button>
                               {adv.nextAdvanceMonth !== null && (
                                 <button
