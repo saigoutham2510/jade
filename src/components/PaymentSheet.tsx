@@ -203,11 +203,6 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
             <p className="num" style={{ fontWeight: 700, margin: 0 }}>
               {formatINR(state.due)}
             </p>
-            {state.isPostLiftRate && (
-              <p style={{ fontSize: 10.5, color: 'var(--brand-gold)', margin: '2px 0 0', fontWeight: 600 }}>
-                Includes +{formatINR(chit.postLiftExtra)}
-              </p>
-            )}
           </div>
           <div>
             <p className="kpi-label">Paid</p>

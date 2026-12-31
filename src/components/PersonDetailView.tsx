@@ -1942,11 +1942,6 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                           +{adv.advancePaidMonths} mo ahead (thru {getCalendarMonthLabel(chit.startMonth, adv.paidThroughMonth)})
                         </div>
                       )}
-                      {cur.isPostLiftRate && (
-                        <div style={{ fontSize: 10.5, color: 'var(--brand-gold-ink-strong)', fontWeight: 600, marginTop: 2 }}>
-                          Includes +{formatINR(chit.postLiftExtra)}
-                        </div>
-                      )}
                     </div>
                   </div>
 
