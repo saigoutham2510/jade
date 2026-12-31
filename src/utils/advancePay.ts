@@ -5,7 +5,7 @@ import {
   getChitAdvanceStatus,
   getChitMonthState,
 } from './chitMath';
-import { addCalendarMonthsISO, getLoanLiveSummary } from './interestMath';
+import { getInterestCycleDateISO, getLoanLiveSummary } from './interestMath';
 
 export interface AdvanceChitItem {
   chit: PersonChit;
@@ -192,7 +192,7 @@ export function getPersonFullPaidLabels(
     }
     const paidCycle = Math.max(0, sum.nextDueCycle - 1);
     const paidIso =
-      paidCycle > 0 ? addCalendarMonthsISO(l.startDate, paidCycle) : l.startDate;
+      paidCycle > 0 ? getInterestCycleDateISO(l.startDate, paidCycle) : l.startDate;
     const paidYM = paidIso.slice(0, 7);
     if (/^\d{4}-\d{2}$/.test(paidYM)) {
       if (!minLoanPaidYM || paidYM < minLoanPaidYM) {

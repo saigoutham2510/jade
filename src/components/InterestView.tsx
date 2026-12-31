@@ -37,8 +37,8 @@ import {
   calculateInterest,
   formatMonthFullFromISO,
   formatMonthShortFromISO,
-  formatOrdinalDay,
   formatShortDate,
+  getInterestCycleDateISO,
   getInterestPortfolio,
   getLoanLiveSummary,
   getNextInterestDueDate,
@@ -278,13 +278,14 @@ export const InterestView: React.FC<InterestViewProps> = ({
     const initialPayments: LoanPayment[] = [];
     if (markPastPaid && safeFormPastCount > 0 && formEstMonthlyInt > 0) {
       for (let c = 1; c <= safeFormPastCount; c++) {
+        const cycleIso = getInterestCycleDateISO(startDate, c);
         initialPayments.push({
           id: generateId('lpay'),
           amount: formEstMonthlyInt,
-          date: addCalendarMonthsISO(startDate, c),
+          date: cycleIso,
           kind: 'interest',
           mode: 'UPI',
-          note: `M${c} interest (prior paid)`,
+          note: `${formatMonthFullFromISO(cycleIso)} interest (prior paid)`,
           cycleMonth: c,
         });
       }
@@ -425,7 +426,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
     }> = [];
 
     for (let c = 1; c <= totalCycles; c++) {
-      const iso = addCalendarMonthsISO(selectedLoan.startDate, c);
+      const iso = getInterestCycleDateISO(selectedLoan.startDate, c);
       const tagged = taggedPayments.get(c) ?? null;
       let coveredByUntagged = false;
       if (!tagged && monthlyAmt > 0 && remainingUntagged >= monthlyAmt) {
@@ -821,16 +822,16 @@ export const InterestView: React.FC<InterestViewProps> = ({
                         {loan.status === 'active' && (
                           s.isOverdue && s.overdueSinceDate ? (
                             <p className="row-meta num" style={{ color: 'var(--status-pending)', fontWeight: 700 }}>
-                              Due {s.overdueMonths} mo{s.overdueMonths > 1 ? 's' : ''} (since {formatShortDate(s.overdueSinceDate)}) • Due every {formatOrdinalDay(s.dueDay)}
+                              Due {s.overdueMonths} mo{s.overdueMonths > 1 ? 's' : ''} (since {formatMonthFullFromISO(s.overdueSinceDate)}) • Due 1st of month
                             </p>
                           ) : (
                             <p className="row-meta" style={{ color: 'var(--brand-primary-text)', fontWeight: 600 }}>
-                              Due every {formatOrdinalDay(s.dueDay)}
+                              Due 1st of month
                               {s.advancePaidMonths > 0
                                 ? ` • Paid ${s.advancePaidMonths} mo${s.advancePaidMonths > 1 ? 's' : ''} ahead`
                                 : ''}
                               {' • Next: '}
-                              {formatShortDate(s.nextDueDate)}
+                              {formatMonthFullFromISO(s.nextDueDate)}
                             </p>
                           )
                         )}
@@ -1455,7 +1456,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
                     <span className="num">
                       Taken <strong>{formatShortDate(selectedLoan.startDate)}</strong> •{' '}
                       <strong>
-                        Due {selectedLoanSummary.overdueMonths} mo{selectedLoanSummary.overdueMonths > 1 ? 's' : ''} (since {formatShortDate(selectedLoanSummary.overdueSinceDate)})
+                        Due {selectedLoanSummary.overdueMonths} mo{selectedLoanSummary.overdueMonths > 1 ? 's' : ''} (since {formatMonthFullFromISO(selectedLoanSummary.overdueSinceDate)})
                       </strong>
                     </span>
                   </>
@@ -1463,9 +1464,9 @@ export const InterestView: React.FC<InterestViewProps> = ({
                   <>
                     <Calendar size={14} style={{ flexShrink: 0 }} />
                     <span>
-                      Taken <strong>{formatShortDate(selectedLoan.startDate)}</strong> • Due every{' '}
-                      <strong>{formatOrdinalDay(selectedLoanSummary.dueDay)}</strong> • Next:{' '}
-                      <strong>{formatShortDate(selectedLoanSummary.nextDueDate)}</strong>
+                      Taken <strong>{formatShortDate(selectedLoan.startDate)}</strong> • Due{' '}
+                      <strong>1st of month</strong> • Next:{' '}
+                      <strong>{formatMonthFullFromISO(selectedLoanSummary.nextDueDate)}</strong>
                     </span>
                   </>
                 )}
@@ -1579,7 +1580,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
                           onClick={() => handleToggleCycleMonth(item)}
                         >
                           {item.isPaid && <Check size={11} />}
-                          {formatShortDate(item.date)}
+                          {formatMonthFullFromISO(item.date)}
                         </button>
                       );
                     })}

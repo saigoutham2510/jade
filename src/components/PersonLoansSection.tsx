@@ -25,10 +25,9 @@ import {
   todayISO,
 } from '../utils/chitMath';
 import {
-  addCalendarMonthsISO,
   formatMonthFullFromISO,
-  formatOrdinalDay,
   formatShortDate,
+  getInterestCycleDateISO,
   getLoanLiveSummary,
   getNextInterestDueDate,
 } from '../utils/interestMath';
@@ -221,7 +220,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
     }> = [];
 
     for (let c = 1; c <= totalCycles; c++) {
-      const iso = addCalendarMonthsISO(loan.startDate, c);
+      const iso = getInterestCycleDateISO(loan.startDate, c);
       const tagged = taggedPayments.get(c) ?? null;
       let coveredByUntagged = false;
       if (!tagged && monthlyAmt > 0 && remainingUntagged >= monthlyAmt) {
@@ -417,20 +416,19 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                       className="row-meta num"
                       style={{ color: 'var(--status-pending)', fontWeight: 700, marginTop: 2 }}
                     >
-                      Due {s.overdueMonths} mo{s.overdueMonths > 1 ? 's' : ''} (since {formatShortDate(s.overdueSinceDate)}) • Due every{' '}
-                      {formatOrdinalDay(s.dueDay)}
+                      Due {s.overdueMonths} mo{s.overdueMonths > 1 ? 's' : ''} (since {formatMonthFullFromISO(s.overdueSinceDate)}) • Due 1st of month
                     </p>
                   ) : (
                     <p
                       className="row-meta"
                       style={{ color: 'var(--brand-primary-text)', fontWeight: 600, marginTop: 2 }}
                     >
-                      Due every {formatOrdinalDay(s.dueDay)}
+                      Due 1st of month
                       {s.advancePaidMonths > 0
                         ? ` • Paid ${s.advancePaidMonths} mo${s.advancePaidMonths > 1 ? 's' : ''} ahead`
                         : ''}
                       {' • Next: '}
-                      {formatShortDate(s.nextDueDate)}
+                      {formatMonthFullFromISO(s.nextDueDate)}
                     </p>
                   ))}
                 {loan.suretyNote && <p className="row-meta">Surety: {loan.suretyNote}</p>}
@@ -526,7 +524,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
               {loan.status === 'active' && (() => {
                 const lastPaidMonthLabel =
                   s.nextDueCycle > 1
-                    ? formatMonthFullFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))
+                    ? formatMonthFullFromISO(getInterestCycleDateISO(loan.startDate, s.nextDueCycle - 1))
                     : null;
                 const nextMonthLabel = formatMonthFullFromISO(s.nextDueDate);
 
@@ -709,7 +707,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                         onClick={() => handleToggleCycle(loan, item)}
                       >
                         {item.isPaid && <Check size={11} />}
-                        {formatShortDate(item.date)}
+                        {formatMonthFullFromISO(item.date)}
                         {item.isPaid && item.paymentMode
                           ? ` • ${formatPaymentMode(item.paymentMode, item.paymentBankAccount, true)}`
                           : ''}

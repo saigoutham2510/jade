@@ -3,8 +3,9 @@ import { Check } from 'lucide-react';
 import type { InterestRateUnit, LoanPayment, Member, MoneyLoan } from '../types';
 import { formatINR, generateId, todayISO } from '../utils/chitMath';
 import {
-  addCalendarMonthsISO,
+  formatMonthFullFromISO,
   formatShortDate,
+  getInterestCycleDateISO,
   getNextInterestDueDate,
 } from '../utils/interestMath';
 import { BottomSheet } from './BottomSheet';
@@ -96,13 +97,14 @@ export const AddLoanSheet: React.FC<AddLoanSheetProps> = ({
     const initialPayments: LoanPayment[] = [];
     if (markPastPaid && safePastCount > 0 && estMonthlyInterest > 0) {
       for (let c = 1; c <= safePastCount; c++) {
+        const cycleIso = getInterestCycleDateISO(effectiveStart, c);
         initialPayments.push({
           id: generateId('lpay'),
           amount: estMonthlyInterest,
-          date: addCalendarMonthsISO(effectiveStart, c),
+          date: cycleIso,
           kind: 'interest',
           mode: 'UPI',
-          note: `M${c} interest (prior paid)`,
+          note: `${formatMonthFullFromISO(cycleIso)} interest (prior paid)`,
           cycleMonth: c,
         });
       }

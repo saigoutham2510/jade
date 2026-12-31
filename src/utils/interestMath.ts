@@ -98,21 +98,39 @@ export function calculateDuration(startDate: string, endDate: string): DurationB
   };
 }
 
+/**
+ * Returns the 1st day of the calendar month for interest cycle `cycle` (1-indexed).
+ * Example: startDate = '2026-12-24' -> Cycle 1 = '2027-01-01' (Jan 2027), Cycle 2 = '2027-02-01' (Feb 2027).
+ */
+export function getInterestCycleDateISO(startDate: string, cycle: number): string {
+  const p = parseYMD(startDate);
+  if (!p) return startDate;
+  const totalM = p.y * 12 + (p.m - 1) + cycle;
+  const ny = Math.floor(totalM / 12);
+  const nm = (totalM % 12) + 1;
+  return `${ny}-${String(nm).padStart(2, '0')}-01`;
+}
+
+/**
+ * Interest becomes due at the start (1st) of every calendar month after the loan's start month.
+ * Example: loan taken 24 Dec 2026 -> Cycle 1 (Jan 2027) is due on 1 Jan 2027, Cycle 2 on 1 Feb 2027.
+ */
 export function getNextInterestDueDate(startDate: string, asOfDate = todayISO()): {
   nextDueDate: string;
   dueDay: number;
   completedCycles: number;
 } {
   const sp = parseYMD(startDate);
-  if (!sp) {
+  const ep = parseYMD(asOfDate);
+  if (!sp || !ep) {
     return { nextDueDate: startDate, dueDay: 1, completedCycles: 0 };
   }
-  const elapsed = calculateDuration(startDate, asOfDate);
-  const nextCycle = elapsed.months + 1;
+  const completedCycles = Math.max(0, (ep.y - sp.y) * 12 + (ep.m - sp.m));
+  const nextCycle = completedCycles + 1;
   return {
-    nextDueDate: addCalendarMonthsISO(startDate, nextCycle),
-    dueDay: sp.d,
-    completedCycles: elapsed.months,
+    nextDueDate: getInterestCycleDateISO(startDate, nextCycle),
+    dueDay: 1,
+    completedCycles,
   };
 }
 
@@ -226,11 +244,11 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
   const schedule = getNextInterestDueDate(loan.startDate, effectiveEndDate);
   const completedMonths = schedule.completedCycles;
 
-  // Accrue simple interest strictly for each completed monthly cycle (M1..completedMonths)
+  // Accrue simple interest strictly for each due monthly cycle (1st of each calendar month)
   let accruedInterest = 0;
   const cycleAmounts: number[] = [];
   for (let c = 1; c <= completedMonths; c++) {
-    const cycleStartDate = addCalendarMonthsISO(loan.startDate, c - 1);
+    const cycleStartDate = c === 1 ? loan.startDate : getInterestCycleDateISO(loan.startDate, c - 1);
     const addedBeforeCycle = topupPayments
       .filter((p) => p.date <= cycleStartDate)
       .reduce((sum, p) => sum + p.amount, 0);
@@ -259,7 +277,7 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
     }
   }
 
-  // Detect earliest unpaid completed cycle & count unpaid overdue months
+  // Detect earliest unpaid due cycle & count unpaid due months
   let overdueCycle: number | null = null;
   let overdueSinceDate: string | null = null;
   let overdueDays = 0;
@@ -276,7 +294,7 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
       unpaidOverdueCycles += 1;
       if (overdueCycle === null) {
         overdueCycle = c;
-        overdueSinceDate = addCalendarMonthsISO(loan.startDate, c);
+        overdueSinceDate = getInterestCycleDateISO(loan.startDate, c);
         overdueDays = calculateDuration(overdueSinceDate, effectiveEndDate).totalDays;
       }
     }
@@ -286,7 +304,7 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
   if (loan.status === 'active' && interestBalanceDue > 0 && completedMonths > 0 && overdueCycle === null) {
     overdueCycle = completedMonths;
     unpaidOverdueCycles = 1;
-    overdueSinceDate = addCalendarMonthsISO(loan.startDate, completedMonths);
+    overdueSinceDate = getInterestCycleDateISO(loan.startDate, completedMonths);
     overdueDays = calculateDuration(overdueSinceDate, effectiveEndDate).totalDays;
   }
 
@@ -312,7 +330,8 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
       }
     }
   }
-  const nextDueDate = addCalendarMonthsISO(loan.startDate, nextDueCycle);
+  const nextDueDate = getInterestCycleDateISO(loan.startDate, nextDueCycle);
+  const rawElapsed = calculateDuration(loan.startDate, effectiveEndDate);
 
   return {
     principalOriginal: loan.principal,
@@ -326,8 +345,11 @@ export function getLoanLiveSummary(loan: MoneyLoan, asOfDate = todayISO()): Loan
     monthlyInterestOnRemaining,
     monthlyRatePercent,
     yearlyRatePercent,
-    elapsed: calculateDuration(loan.startDate, effectiveEndDate),
-    dueDay: schedule.dueDay,
+    elapsed: {
+      ...rawElapsed,
+      months: completedMonths,
+    },
+    dueDay: 1,
     nextDueCycle,
     nextDueDate,
     advancePaidMonths,

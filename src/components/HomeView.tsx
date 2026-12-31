@@ -34,7 +34,11 @@ import {
   getOwnerDashboard,
   getUpcomingPayouts,
 } from '../utils/chitMath';
-import { formatShortDate, getInterestPortfolio, getLoanLiveSummary } from '../utils/interestMath';
+import {
+  formatMonthFullFromISO,
+  getInterestPortfolio,
+  getLoanLiveSummary,
+} from '../utils/interestMath';
 import { composeCombinedMemberReminderMessage, openWhatsApp } from '../utils/whatsapp';
 
 const ReminderQueueSheet = lazy(() =>
@@ -134,7 +138,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         Boolean(sum.overdueSinceDate && sum.overdueSinceDate.slice(0, 7) < currentYM);
       if (isPastMonth) {
         const sincePart = sum.overdueSinceDate
-          ? `since ${formatShortDate(sum.overdueSinceDate)}`
+          ? `since ${formatMonthFullFromISO(sum.overdueSinceDate)}`
           : '';
         items.push({
           id: `loan_${loan.id}`,
