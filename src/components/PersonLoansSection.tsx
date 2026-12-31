@@ -27,7 +27,6 @@ import {
 import {
   addCalendarMonthsISO,
   formatMonthFullFromISO,
-  formatMonthShortFromISO,
   formatOrdinalDay,
   formatShortDate,
   getLoanLiveSummary,
@@ -519,59 +518,74 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                       color: s.interestBalanceDue > 0 ? 'var(--status-pending)' : 'var(--status-paid)',
                     }}
                   >
-                    {s.interestBalanceDue > 0
-                      ? formatINR(s.interestBalanceDue)
-                      : s.nextDueCycle > 1
-                      ? `${formatMonthShortFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))} Paid`
-                      : 'Paid'}
+                    {formatINR(s.interestBalanceDue)}
                   </p>
                 </div>
               </div>
 
-              {loan.status === 'active' && (
-                <div style={{ display: 'flex', gap: 7 }}>
-                  {(s.interestBalanceDue > 0 || s.monthlyInterestOnRemaining > 0) && (
+              {loan.status === 'active' && (() => {
+                const lastPaidMonthLabel =
+                  s.nextDueCycle > 1
+                    ? formatMonthFullFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))
+                    : null;
+                const nextMonthLabel = formatMonthFullFromISO(s.nextDueDate);
+
+                return (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {s.interestBalanceDue > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm num"
+                        style={{ flex: 1, minWidth: 120 }}
+                        title={`Mark ${formatINR(s.interestBalanceDue)} interest paid`}
+                        onClick={() => onQuickPayLoanInterest(loan.id)}
+                      >
+                        Pay {formatINR(s.interestBalanceDue)}
+                      </button>
+                    ) : (
+                      <>
+                        {lastPaidMonthLabel && (
+                          <button
+                            type="button"
+                            className="btn btn-sm num"
+                            style={{
+                              background: 'var(--status-paid-bg)',
+                              color: 'var(--status-paid)',
+                              fontWeight: 700,
+                              padding: '0 10px',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={`Paid ${lastPaidMonthLabel} — tap to view cycles & history`}
+                            onClick={() => setExpandedLoanId(isExpanded ? null : loan.id)}
+                          >
+                            <Check size={14} />
+                            Paid {lastPaidMonthLabel}
+                          </button>
+                        )}
+                        {s.monthlyInterestOnRemaining > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm num"
+                            style={{ flex: 1, minWidth: 110, whiteSpace: 'nowrap' }}
+                            title={`Pay ${nextMonthLabel} (${formatShortDate(s.nextDueDate)}) in advance`}
+                            onClick={() => onQuickPayLoanInterest(loan.id)}
+                          >
+                            Pay {nextMonthLabel}
+                          </button>
+                        )}
+                      </>
+                    )}
                     <button
                       type="button"
-                      className="btn btn-sm num"
-                      style={{
-                        background: 'var(--status-paid-bg)',
-                        color: 'var(--status-paid)',
-                        border: '1px solid rgba(21, 115, 71, 0.25)',
-                        padding: '0 10px',
-                        fontWeight: 700,
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={
-                        s.interestBalanceDue > 0
-                          ? `Mark ${formatINR(s.interestBalanceDue)} interest paid`
-                          : `Pay ${formatMonthFullFromISO(s.nextDueDate)} (${formatShortDate(s.nextDueDate)}) in advance`
-                      }
-                      onClick={() => onQuickPayLoanInterest(loan.id)}
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '0 10px', whiteSpace: 'nowrap' }}
+                      onClick={() => openTxModal(loan, 'topup')}
                     >
-                      {s.interestBalanceDue > 0
-                        ? `Pay ${formatCompactINR(s.interestBalanceDue)}`
-                        : `Pay ${formatMonthShortFromISO(s.nextDueDate)}`}
+                      + Give
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    style={{ flex: 1 }}
-                    onClick={() => openTxModal(loan, 'interest')}
-                  >
-                    Record Payment
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    style={{ padding: '0 10px' }}
-                    onClick={() => openTxModal(loan, 'topup')}
-                  >
-                    + Give
-                  </button>
-                </div>
-              )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Footer Toggle Row (exact same pattern as Chit card) */}
@@ -632,24 +646,41 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                   }}
                 >
                   <p className="helper-text">Tap any month to mark Paid / Unpaid:</p>
-                  {loan.status === 'active' && unpaidPast.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        background: 'var(--status-paid-bg)',
-                        color: 'var(--status-paid)',
-                        minHeight: 28,
-                        padding: '0 9px',
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                      }}
-                      onClick={() => handleMarkPastCyclesPaid(loan, unpaidPast)}
-                    >
-                      <CheckCheck size={13} />
-                      Mark Past {unpaidPast.length} Paid
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {loan.status === 'active' && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{
+                          minHeight: 28,
+                          padding: '0 10px',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                        }}
+                        onClick={() => openTxModal(loan, 'interest')}
+                      >
+                        Record Payment
+                      </button>
+                    )}
+                    {loan.status === 'active' && unpaidPast.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          background: 'var(--status-paid-bg)',
+                          color: 'var(--status-paid)',
+                          minHeight: 28,
+                          padding: '0 9px',
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                        }}
+                        onClick={() => handleMarkPastCyclesPaid(loan, unpaidPast)}
+                      >
+                        <CheckCheck size={13} />
+                        Mark Past {unpaidPast.length} Paid
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -678,7 +709,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                         onClick={() => handleToggleCycle(loan, item)}
                       >
                         {item.isPaid && <Check size={11} />}
-                        {formatShortDate(item.date).replace(/ 20(\d{2})$/, ' $1')}
+                        {formatShortDate(item.date)}
                         {item.isPaid && item.paymentMode
                           ? ` • ${formatPaymentMode(item.paymentMode, item.paymentBankAccount, true)}`
                           : ''}

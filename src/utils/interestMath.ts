@@ -410,8 +410,8 @@ export function formatMonthFullFromISO(iso: string): string {
   return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
 }
 
-/** Formats an ISO date ('2027-02-24') into compact month + 2-digit year ('Feb 27') */
+/** Formats an ISO date ('2027-02-24') into month + 4-digit year ('Feb 2027') */
 export function formatMonthShortFromISO(iso: string): string {
-  return formatMonthFullFromISO(iso).replace(' 20', ' ');
+  return formatMonthFullFromISO(iso);
 }
 

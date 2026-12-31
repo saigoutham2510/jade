@@ -64,7 +64,7 @@ export function calculateMemberPendingInterest(params: {
   const curYM = todayStr.slice(0, 7);
   const effectiveTillYM = params.tillYM || curYM;
   const tillLabel = getCalendarMonthLabel(effectiveTillYM, 1);
-  const shortTill = tillLabel.replace(' 20', ' ');
+  const shortTill = tillLabel;
   const safeVal = Number.isFinite(params.value) && params.value > 0 ? params.value : 0;
 
   const byYM = new Map<string, number>();
@@ -103,7 +103,7 @@ export function calculateMemberPendingInterest(params: {
       return {
         ym,
         label,
-        shortLabel: label.replace(' 20', ' '),
+        shortLabel: label,
         amount,
         months,
         interest,

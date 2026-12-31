@@ -682,7 +682,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
         const todayDay = Number(todayStr.slice(8, 10)) || 1;
         const tillYM = heroTillMonth || curYM;
         const tillLabel = getCalendarMonthLabel(tillYM, 1);
-        const shortTill = tillLabel.replace(' 20', ' ');
+        const shortTill = tillLabel;
 
         const getOverdueInterestMonths = (fromYM: string, toYM: string): number => {
           const [fy, fm] = fromYM.split('-').map(Number);
@@ -721,7 +721,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
             return {
               ym,
               label,
-              shortLabel: label.replace(' 20', ' '),
+              shortLabel: label,
               amount,
               months,
               interest,
@@ -1951,9 +1951,9 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                       if (getChitMonthState(chit, m).remaining > 0) unpaidDueMonths.push(m);
                     }
                     const earlierUnpaidMonths = unpaidDueMonths.filter((m) => m !== chit.currentMonth);
-                    const curMoShort = getCalendarMonthLabel(chit.startMonth, chit.currentMonth).replace(' 20', ' ');
+                    const curMoShort = getCalendarMonthLabel(chit.startMonth, chit.currentMonth);
                     const lastPaidMonth = adv.paidThroughMonth ?? chit.currentMonth;
-                    const lastPaidShort = getCalendarMonthLabel(chit.startMonth, lastPaidMonth).replace(' 20', ' ');
+                    const lastPaidShort = getCalendarMonthLabel(chit.startMonth, lastPaidMonth);
 
                     return (
                       <>
@@ -1977,7 +1977,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                             </span>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                               {earlierUnpaidMonths.map((m) => {
-                                const moShort = getCalendarMonthLabel(chit.startMonth, m).replace(' 20', ' ');
+                                const moShort = getCalendarMonthLabel(chit.startMonth, m);
                                 return (
                                   <button
                                     key={m}
@@ -2039,7 +2039,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                                   title={`Pay ${getCalendarMonthLabel(chit.startMonth, adv.nextAdvanceMonth)} (M${adv.nextAdvanceMonth}) in advance`}
                                   onClick={() => onQuickPayFull(chit.id, adv.nextAdvanceMonth!)}
                                 >
-                                  Pay {getCalendarMonthLabel(chit.startMonth, adv.nextAdvanceMonth).replace(' 20', ' ')}
+                                  Pay {getCalendarMonthLabel(chit.startMonth, adv.nextAdvanceMonth)}
                                 </button>
                               )}
                             </>
@@ -2610,7 +2610,7 @@ export const PersonDetailView: React.FC<PersonDetailViewProps> = ({
                                 M{m}{isPicked ? '✓' : isLift ? '★' : ''}
                               </span>
                               <span style={{ fontSize: 9, opacity: 0.85, lineHeight: 1.1 }}>
-                                {getCalendarMonthLabel(chit.startMonth, m).replace(' 20', ' ')}
+                                {getCalendarMonthLabel(chit.startMonth, m)}
                               </span>
                               <span className="num" style={{ fontSize: 9.5, fontWeight: 700 }}>
                                 {isPicked

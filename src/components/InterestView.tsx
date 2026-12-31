@@ -871,11 +871,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
                             color: s.interestBalanceDue > 0 ? 'var(--status-pending)' : 'var(--status-paid)',
                           }}
                         >
-                          {s.interestBalanceDue > 0
-                            ? formatINR(s.interestBalanceDue)
-                            : s.nextDueCycle > 1
-                            ? `${formatMonthShortFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))} Paid`
-                            : 'Paid'}
+                          {formatINR(s.interestBalanceDue)}
                         </p>
                       </div>
                     </div>
@@ -1583,7 +1579,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
                           onClick={() => handleToggleCycleMonth(item)}
                         >
                           {item.isPaid && <Check size={11} />}
-                          {formatShortDate(item.date).replace(/ 20(\d{2})$/, ' $1')}
+                          {formatShortDate(item.date)}
                         </button>
                       );
                     })}

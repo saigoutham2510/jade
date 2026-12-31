@@ -917,8 +917,8 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                             >
                               {formatCompactINR(c.chitValue)} ({durTag}) •{' '}
                               {payoutMo
-                                ? `Paid ${payoutMo.replace(' 20', ' ')}`
-                                : getCalendarMonthLabel(c.startMonth, 1).replace(' 20', ' ')}
+                                ? `Paid ${payoutMo}`
+                                : getCalendarMonthLabel(c.startMonth, 1)}
                             </span>
                           );
                         })
@@ -1013,7 +1013,7 @@ export const PeopleView: React.FC<PeopleViewProps> = ({
                           <span className="badge badge-paid">Settled</span>
                         ) : c.payoutDisbursed ? (
                           <span className="badge badge-gold num">
-                            <Award size={11} /> {payoutMo ? `Paid ${payoutMo.replace(' 20', ' ')}` : 'Paid Out'}
+                            <Award size={11} /> {payoutMo ? `Paid ${payoutMo}` : 'Paid Out'}
                           </span>
                         ) : (
                           <span className="badge badge-upcoming">Active</span>

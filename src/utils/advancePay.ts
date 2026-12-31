@@ -119,9 +119,9 @@ export function getPersonNextAdvanceInfo(
   if (totalAmount <= 0) return null;
 
   const monthLabel = getCalendarMonthLabel(targetYM, 1);
-  const shortMonthLabel = monthLabel.replace(' 20', ' ');
+  const shortMonthLabel = monthLabel;
   const paidThroughShortLabel = maxPaidThroughYM
-    ? getCalendarMonthLabel(maxPaidThroughYM, 1).replace(' 20', ' ')
+    ? getCalendarMonthLabel(maxPaidThroughYM, 1)
     : null;
 
   return {
@@ -211,9 +211,9 @@ export function getPersonFullPaidLabels(
   }
 
   const chitsFullPaidFull = chitsYM ? getCalendarMonthLabel(chitsYM, 1) : null;
-  const chitsFullPaidShort = chitsFullPaidFull ? chitsFullPaidFull.replace(' 20', ' ') : null;
+  const chitsFullPaidShort = chitsFullPaidFull;
   const allFullPaidFull = allYM ? getCalendarMonthLabel(allYM, 1) : null;
-  const allFullPaidShort = allFullPaidFull ? allFullPaidFull.replace(' 20', ' ') : null;
+  const allFullPaidShort = allFullPaidFull;
 
   return {
     chitsFullPaidShort,

@@ -935,7 +935,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="list-card">
               {visiblePending.map((entry) => {
                 const isMulti = entry.pendingMonthsCount > 1;
-                const sinceShort = entry.dueSinceLabel.replace(' 20', ' ');
+                const sinceShort = entry.dueSinceLabel;
                 const pastMos = entry.pastDueMonthsCount;
                 const chitCountNote =
                   entry.pendingChitsCount > 1 ? ` • ${entry.pendingChitsCount} chits` : '';

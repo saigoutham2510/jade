@@ -366,7 +366,7 @@ export const PaymentSheet: React.FC<PaymentSheetProps> = ({
                       className="badge num"
                       style={{ background: 'var(--bg-surface)', color: 'var(--brand-primary-text)', fontWeight: 700 }}
                     >
-                      M{s.month} ({s.monthLabel.replace(' 20', ' ')}): {formatINR(s.amount)}
+                      M{s.month} ({s.monthLabel}): {formatINR(s.amount)}
                     </span>
                   ))}
                 </div>
