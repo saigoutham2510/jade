@@ -35,6 +35,8 @@ import {
   addCalendarMonthsISO,
   calculateDuration,
   calculateInterest,
+  formatMonthFullFromISO,
+  formatMonthShortFromISO,
   formatOrdinalDay,
   formatShortDate,
   getInterestPortfolio,
@@ -455,17 +457,18 @@ export const InterestView: React.FC<InterestViewProps> = ({
   }) => {
     if (!selectedLoan || !selectedLoanSummary) return;
 
+    const moFull = formatMonthFullFromISO(item.date);
     if (item.taggedPaymentId) {
       onUpdateLoan({
         ...selectedLoan,
         payments: selectedLoan.payments.filter((p) => p.id !== item.taggedPaymentId),
       });
-      onShowToast(`Unmarked M${item.cycle} (${formatShortDate(item.date)})`);
+      onShowToast(`Unmarked ${moFull} (${formatShortDate(item.date)})`);
       return;
     }
 
     if (item.isPaid) {
-      onShowToast(`M${item.cycle} is covered by an earlier manual payment — delete it in History below.`);
+      onShowToast(`${moFull} is covered by an earlier manual payment — delete it in History below.`);
       return;
     }
 
@@ -478,14 +481,14 @@ export const InterestView: React.FC<InterestViewProps> = ({
       date: item.date,
       kind: 'interest',
       mode: 'UPI',
-      note: `M${item.cycle} interest`,
+      note: `${moFull} interest`,
       cycleMonth: item.cycle,
     };
     onUpdateLoan({
       ...selectedLoan,
       payments: [...selectedLoan.payments, entry],
     });
-    onShowToast(`Marked M${item.cycle} (${formatINR(amt)}) paid ✓`);
+    onShowToast(`Marked ${moFull} (${formatINR(amt)}) paid ✓`);
   };
 
   const handleMarkAllPastCyclesPaid = () => {
@@ -499,7 +502,7 @@ export const InterestView: React.FC<InterestViewProps> = ({
       date: item.date,
       kind: 'interest',
       mode: 'UPI',
-      note: `M${item.cycle} interest (past paid)`,
+      note: `${formatMonthFullFromISO(item.date)} interest (past paid)`,
       cycleMonth: item.cycle,
     }));
 
@@ -868,7 +871,11 @@ export const InterestView: React.FC<InterestViewProps> = ({
                             color: s.interestBalanceDue > 0 ? 'var(--status-pending)' : 'var(--status-paid)',
                           }}
                         >
-                          {formatINR(s.interestBalanceDue)}
+                          {s.interestBalanceDue > 0
+                            ? formatINR(s.interestBalanceDue)
+                            : s.nextDueCycle > 1
+                            ? `${formatMonthShortFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))} Paid`
+                            : 'Paid'}
                         </p>
                       </div>
                     </div>
@@ -882,28 +889,32 @@ export const InterestView: React.FC<InterestViewProps> = ({
                           (s.interestBalanceDue > 0 || s.monthlyInterestOnRemaining > 0) && (
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
+                              className="btn btn-secondary btn-sm num"
                               style={{
                                 background: 'var(--status-paid-bg)',
                                 color: 'var(--status-paid)',
-                                width: 32,
                                 height: 32,
                                 minHeight: 32,
-                                padding: 0,
+                                padding: s.interestBalanceDue > 0 ? '0 9px' : '0 9px',
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                whiteSpace: 'nowrap',
                               }}
                               title={
                                 s.interestBalanceDue > 0
                                   ? `Mark ${formatINR(s.interestBalanceDue)} interest paid`
-                                  : `Pay next month (${formatShortDate(s.nextDueDate)}) in advance`
+                                  : `Pay ${formatMonthFullFromISO(s.nextDueDate)} (${formatShortDate(s.nextDueDate)}) in advance`
                               }
                               aria-label={
                                 s.interestBalanceDue > 0
                                   ? `Mark ${loan.borrowerName} interest paid`
-                                  : `Pay next month in advance for ${loan.borrowerName}`
+                                  : `Pay ${formatMonthFullFromISO(s.nextDueDate)} in advance for ${loan.borrowerName}`
                               }
                               onClick={() => onQuickPayLoanInterest(loan.id)}
                             >
-                              <Check size={15} />
+                              {s.interestBalanceDue > 0
+                                ? `Pay ${formatCompactINR(s.interestBalanceDue)}`
+                                : `Pay ${formatMonthShortFromISO(s.nextDueDate)}`}
                             </button>
                           )}
                         <button
@@ -1566,13 +1577,13 @@ export const InterestView: React.FC<InterestViewProps> = ({
                           }}
                           title={
                             item.isPaid
-                              ? `M${item.cycle} paid — tap to undo`
-                              : `Tap to mark M${item.cycle} (${formatShortDate(item.date)}) paid`
+                              ? `${formatMonthFullFromISO(item.date)} paid — tap to undo`
+                              : `Tap to mark ${formatMonthFullFromISO(item.date)} (${formatShortDate(item.date)}) paid`
                           }
                           onClick={() => handleToggleCycleMonth(item)}
                         >
                           {item.isPaid && <Check size={11} />}
-                          M{item.cycle}: {formatShortDate(item.date).replace(/ \d{4}$/, '')}
+                          {formatShortDate(item.date).replace(/ 20(\d{2})$/, ' $1')}
                         </button>
                       );
                     })}

@@ -26,6 +26,8 @@ import {
 } from '../utils/chitMath';
 import {
   addCalendarMonthsISO,
+  formatMonthFullFromISO,
+  formatMonthShortFromISO,
   formatOrdinalDay,
   formatShortDate,
   getLoanLiveSummary,
@@ -251,6 +253,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
     const modeLabel = formatPaymentMode(mode, chosenBank);
 
     if (action.kind === 'single') {
+      const moFull = formatMonthFullFromISO(action.date);
       const entry: LoanPayment = {
         id: generateId('lpay'),
         amount: action.amount,
@@ -258,14 +261,14 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
         kind: 'interest',
         mode,
         bankAccount: chosenBank,
-        note: `M${action.cycle} interest`,
+        note: `${moFull} interest`,
         cycleMonth: action.cycle,
       };
       onUpdateLoan({
         ...action.loan,
         payments: [...action.loan.payments, entry],
       });
-      onShowToast(`Marked M${action.cycle} (${formatINR(action.amount)}) paid via ${modeLabel} ✓`);
+      onShowToast(`Marked ${moFull} (${formatINR(action.amount)}) paid via ${modeLabel} ✓`);
       return;
     }
 
@@ -277,7 +280,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
       kind: 'interest',
       mode,
       bankAccount: chosenBank,
-      note: `M${c.cycle} interest (past paid)`,
+      note: `${formatMonthFullFromISO(c.date)} interest (past paid)`,
       cycleMonth: c.cycle,
     }));
     onUpdateLoan({
@@ -296,16 +299,17 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
     item: { cycle: number; date: string; isPaid: boolean; taggedPaymentId: string | null }
   ) => {
     const sum = getLoanLiveSummary(loan);
+    const moFull = formatMonthFullFromISO(item.date);
     if (item.taggedPaymentId) {
       onUpdateLoan({
         ...loan,
         payments: loan.payments.filter((p) => p.id !== item.taggedPaymentId),
       });
-      onShowToast(`Unmarked M${item.cycle} (${formatShortDate(item.date)})`);
+      onShowToast(`Unmarked ${moFull} (${formatShortDate(item.date)})`);
       return;
     }
     if (item.isPaid) {
-      onShowToast(`M${item.cycle} is covered by an earlier payment — delete it in History below.`);
+      onShowToast(`${moFull} is covered by an earlier payment — delete it in History below.`);
       return;
     }
     const amt = sum.monthlyInterestOnRemaining;
@@ -515,7 +519,11 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                       color: s.interestBalanceDue > 0 ? 'var(--status-pending)' : 'var(--status-paid)',
                     }}
                   >
-                    {s.interestBalanceDue > 0 ? formatINR(s.interestBalanceDue) : 'Paid'}
+                    {s.interestBalanceDue > 0
+                      ? formatINR(s.interestBalanceDue)
+                      : s.nextDueCycle > 1
+                      ? `${formatMonthShortFromISO(addCalendarMonthsISO(loan.startDate, s.nextDueCycle - 1))} Paid`
+                      : 'Paid'}
                   </p>
                 </div>
               </div>
@@ -525,25 +533,25 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                   {(s.interestBalanceDue > 0 || s.monthlyInterestOnRemaining > 0) && (
                     <button
                       type="button"
-                      className="btn btn-sm"
+                      className="btn btn-sm num"
                       style={{
                         background: 'var(--status-paid-bg)',
                         color: 'var(--status-paid)',
                         border: '1px solid rgba(21, 115, 71, 0.25)',
-                        padding: '0 11px',
+                        padding: '0 10px',
                         fontWeight: 700,
+                        whiteSpace: 'nowrap',
                       }}
                       title={
                         s.interestBalanceDue > 0
                           ? `Mark ${formatINR(s.interestBalanceDue)} interest paid`
-                          : `Pay M${s.nextDueCycle} (${formatShortDate(s.nextDueDate)}) in advance`
+                          : `Pay ${formatMonthFullFromISO(s.nextDueDate)} (${formatShortDate(s.nextDueDate)}) in advance`
                       }
                       onClick={() => onQuickPayLoanInterest(loan.id)}
                     >
-                      <Check size={14} />
                       {s.interestBalanceDue > 0
                         ? `Pay ${formatCompactINR(s.interestBalanceDue)}`
-                        : `M${s.nextDueCycle}`}
+                        : `Pay ${formatMonthShortFromISO(s.nextDueDate)}`}
                     </button>
                   )}
                   <button
@@ -670,7 +678,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                         onClick={() => handleToggleCycle(loan, item)}
                       >
                         {item.isPaid && <Check size={11} />}
-                        M{item.cycle}: {formatShortDate(item.date).replace(/ \d{4}$/, '')}
+                        {formatShortDate(item.date).replace(/ 20(\d{2})$/, ' $1')}
                         {item.isPaid && item.paymentMode
                           ? ` • ${formatPaymentMode(item.paymentMode, item.paymentBankAccount, true)}`
                           : ''}
@@ -1074,7 +1082,7 @@ export const PersonLoansSection: React.FC<PersonLoansSectionProps> = ({
                 </p>
                 <p className="row-meta">
                   {pendingCycleAction.kind === 'single'
-                    ? `Interest M${pendingCycleAction.cycle} (${formatShortDate(pendingCycleAction.date)})`
+                    ? `${formatMonthFullFromISO(pendingCycleAction.date)} Interest (${formatShortDate(pendingCycleAction.date)})`
                     : `${pendingCycleAction.cycles.length} Past Interest Months`}
                 </p>
               </div>

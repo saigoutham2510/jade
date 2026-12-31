@@ -40,7 +40,12 @@ import {
   todayISO,
 } from './utils/chitMath';
 import { getPersonNextAdvanceInfo } from './utils/advancePay';
-import { formatShortDate, getLoanLiveSummary } from './utils/interestMath';
+import {
+  addCalendarMonthsISO,
+  formatMonthFullFromISO,
+  formatShortDate,
+  getLoanLiveSummary,
+} from './utils/interestMath';
 import {
   createEmptyData,
   exportJsonBackup,
@@ -1244,6 +1249,7 @@ export const App: React.FC = () => {
         continue;
       }
       const amt = monthlyAmt > 0 ? Math.min(remainingDue, monthlyAmt) : remainingDue;
+      const cycleMoFull = formatMonthFullFromISO(addCalendarMonthsISO(loan.startDate, c));
       entries.push({
         id: generateId('lpay'),
         amount: amt,
@@ -1251,7 +1257,7 @@ export const App: React.FC = () => {
         kind: 'interest',
         mode,
         bankAccount: chosenBank,
-        note: `M${c} interest (Quick Paid)`,
+        note: `${cycleMoFull} interest (Quick Paid)`,
         cycleMonth: c,
       });
       total += amt;
@@ -1287,6 +1293,7 @@ export const App: React.FC = () => {
     const sum = getLoanLiveSummary(loan);
     let { entries, total } = buildPendingInterestPayments(loan, payDate, mode, chosenBank);
     let isAdvance = false;
+    const nextMoFull = formatMonthFullFromISO(sum.nextDueDate);
 
     if (entries.length === 0) {
       // Current interest is already paid — pay the next upcoming month in advance
@@ -1304,7 +1311,7 @@ export const App: React.FC = () => {
           kind: 'interest',
           mode,
           bankAccount: chosenBank,
-          note: `M${sum.nextDueCycle} interest (Advance Paid)`,
+          note: `${nextMoFull} interest (Advance Paid)`,
           cycleMonth: sum.nextDueCycle,
         },
       ];
@@ -1319,7 +1326,7 @@ export const App: React.FC = () => {
     }));
 
     const toastMsg = isAdvance
-      ? `Paid M${sum.nextDueCycle} advance (${formatShortDate(sum.nextDueDate)}) — ${formatINR(total)} via ${modeLabel} ✓`
+      ? `Paid ${nextMoFull} interest in advance (${formatShortDate(sum.nextDueDate)}) — ${formatINR(total)} via ${modeLabel} ✓`
       : `Paid ${formatINR(total)} interest via ${modeLabel} ✓`;
 
     showToast(toastMsg, {
@@ -1370,7 +1377,7 @@ export const App: React.FC = () => {
       kind: 'loan',
       loanId,
       title: loan.borrowerName,
-      subtitle: `M${sum.nextDueCycle} Interest (${formatShortDate(sum.nextDueDate)}) — Advance`,
+      subtitle: `${formatMonthFullFromISO(sum.nextDueDate)} Interest (${formatShortDate(sum.nextDueDate)}) — Advance`,
       amount: sum.monthlyInterestOnRemaining,
     });
   };
@@ -1538,7 +1545,7 @@ export const App: React.FC = () => {
           kind: 'interest',
           mode,
           bankAccount: chosenBank,
-          note: `M${item.cycle} interest (Advance ${nextAdv.shortMonthLabel})`,
+          note: `${nextAdv.monthLabel} interest (Advance Paid)`,
           cycleMonth: item.cycle,
         };
         allocateLoanEntries(item.loan, [entry], `Partial advance interest (${nextAdv.shortMonthLabel})`);

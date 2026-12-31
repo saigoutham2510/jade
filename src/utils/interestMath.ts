@@ -401,3 +401,17 @@ export function getInterestPortfolio(loans: MoneyLoan[], asOfDate = todayISO()):
     totalReceivableNow,
   };
 }
+
+/** Formats an ISO date ('2027-02-24') into full month + year ('Feb 2027') */
+export function formatMonthFullFromISO(iso: string): string {
+  const p = parseYMD(iso);
+  if (!p) return iso;
+  const d = new Date(p.y, p.m - 1, 1);
+  return d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+}
+
+/** Formats an ISO date ('2027-02-24') into compact month + 2-digit year ('Feb 27') */
+export function formatMonthShortFromISO(iso: string): string {
+  return formatMonthFullFromISO(iso).replace(' 20', ' ');
+}
+
